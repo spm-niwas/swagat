@@ -90,9 +90,6 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
         name,
         email: check.email,
         phone: '',
-        pin: '',
-        pinMustChange: false,
-        pinResetRequested: false,
       });
       setNewName('');
       setNewEmail('');

@@ -99,12 +99,10 @@ service cloud.firestore {
 
     function isValidDirectoryEntry(data) {
       return data.keys().hasAll([
-          'zone', 'unit', 'name',
-          'pinMustChange', 'pinResetRequested', 'createdAt', 'updatedAt'
+          'zone', 'unit', 'name', 'email', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
           'zone', 'unit', 'name', 'email', 'uid', 'phone', 'pin',
-          'claimHash', 'phoneHash', 'claimProof',
           'primaryHostUid', 'primaryHostDirectoryId',
           'pinMustChange', 'pinResetRequested', 'isFamilyMember', 'isPrimaryHost',
           'createdAt', 'updatedAt'
@@ -112,69 +110,29 @@ service cloud.firestore {
         data.zone in ['SUPERADMIN', 'GUARD', 'OFFICE', 'RESIDENTIAL', 'ADMIN'] &&
         data.unit is string && data.unit.size() <= 100 &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
-        (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
         (!('uid' in data) || (data.uid is string && data.uid.size() <= 128)) &&
-        (!('claimHash' in data) || (data.claimHash is string && data.claimHash.size() <= 128)) &&
-        (!('phoneHash' in data) || (data.phoneHash is string && data.phoneHash.size() <= 128)) &&
-        (!('claimProof' in data) || (data.claimProof is string && data.claimProof.size() <= 200)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 120)) &&
+        (!('pin' in data) || (data.pin is string && data.pin.size() <= 4)) &&
         (!('primaryHostUid' in data) || (data.primaryHostUid is string && data.primaryHostUid.size() <= 128)) &&
         (!('primaryHostDirectoryId' in data) || (data.primaryHostDirectoryId is string && data.primaryHostDirectoryId.size() <= 128)) &&
-        (
-          data.zone == 'ADMIN' ? (
-            'email' in data && data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
-            (!('phone' in data) || (data.phone is string && data.phone.size() <= 120)) &&
-            (!('pin' in data) || (data.pin is string && (data.pin == '' || (data.pin.size() == 4 && data.pin.matches('^[0-9]{4}$')))))
-          ) : (
-            data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 120 &&
-            data.pin is string && data.pin.size() == 4 && data.pin.matches('^[0-9]{4}$')
-          )
-        ) &&
-        data.pinMustChange is bool &&
-        data.pinResetRequested is bool &&
+        (!('pinMustChange' in data) || data.pinMustChange is bool) &&
+        (!('pinResetRequested' in data) || data.pinResetRequested is bool) &&
         (!('isFamilyMember' in data) || data.isFamilyMember is bool) &&
         (!('isPrimaryHost' in data) || data.isPrimaryHost is bool) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
-    function isValidPinCredential(data) {
-      return data.keys().hasAll([
-          'credHash', 'phone', 'phoneHash', 'role', 'name',
-          'directoryIds', 'pinMustChange', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'credHash', 'phone', 'phoneHash', 'role', 'name',
-          'directoryIds', 'pinMustChange', 'createdAt', 'updatedAt'
-        ]) &&
-        data.credHash is string && data.credHash.size() == 64 && data.credHash.matches('^[a-f0-9]{64}$') &&
-        data.phone is string && data.phone.size() == 10 && data.phone.matches('^[6-9][0-9]{9}$') &&
-        data.phoneHash is string && data.phoneHash.size() == 64 && data.phoneHash.matches('^[a-f0-9]{64}$') &&
-        data.role in ['guard', 'host'] &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
-        data.directoryIds is list && data.directoryIds.size() >= 1 && data.directoryIds.size() <= 20 &&
-        data.directoryIds[0] is string && data.directoryIds[0].size() >= 1 && data.directoryIds[0].size() <= 128 &&
-        data.pinMustChange is bool &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
-    function isValidPinResetRequest(data) {
-      return data.keys().hasAll(['phoneHash', 'requestedByUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['phoneHash', 'requestedByUid', 'createdAt', 'updatedAt']) &&
-        data.phoneHash is string && data.phoneHash.size() == 64 && data.phoneHash.matches('^[a-f0-9]{64}$') &&
-        isValidId(data.requestedByUid) &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
-    }
-
     function isValidDestination(data) {
       return data.keys().hasAll(['zone', 'unit', 'hostName', 'label', 'createdAt']) &&
-        data.keys().hasOnly(['zone', 'unit', 'hostName', 'label', 'hostUid', 'primaryHostUid', 'createdAt']) &&
+        data.keys().hasOnly(['zone', 'unit', 'hostName', 'label', 'hostUid', 'hostEmail', 'primaryHostUid', 'createdAt']) &&
         data.zone in ['OFFICE', 'RESIDENTIAL'] &&
         data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 100 &&
         data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 100 &&
         data.label is string && data.label.size() >= 1 && data.label.size() <= 210 &&
         (!('hostUid' in data) || (data.hostUid is string && data.hostUid.size() <= 128)) &&
+        (!('hostEmail' in data) || (data.hostEmail is string && data.hostEmail.size() <= 120)) &&
         (!('primaryHostUid' in data) || (data.primaryHostUid is string && data.primaryHostUid.size() <= 128)) &&
         data.createdAt is timestamp;
     }
@@ -194,7 +152,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'visitorName', 'visitorPhone', 'visitorType', 'zone',
-          'destination', 'hostPhone', 'hostUid', 'hostUids', 'createdByUid',
+          'destination', 'hostPhone', 'hostUid', 'hostUids', 'hostEmails', 'createdByUid',
           'vehicleNumber', 'passCode', 'status', 'timeLabel',
           'createdAt', 'updatedAt'
         ]) &&
@@ -206,6 +164,7 @@ service cloud.firestore {
         (!('hostPhone' in data) || (data.hostPhone is string && data.hostPhone.size() <= 30)) &&
         (!('hostUid' in data) || (data.hostUid is string && data.hostUid.size() <= 128)) &&
         (!('hostUids' in data) || (data.hostUids is list && data.hostUids.size() <= 20 && (data.hostUids.size() == 0 || (data.hostUids[0] is string && data.hostUids[0].size() <= 128)))) &&
+        (!('hostEmails' in data) || (data.hostEmails is list && data.hostEmails.size() <= 20 && (data.hostEmails.size() == 0 || (data.hostEmails[0] is string && data.hostEmails[0].size() <= 120)))) &&
         isValidId(data.createdByUid) &&
         (!('vehicleNumber' in data) || (data.vehicleNumber is string && data.vehicleNumber.size() <= 30)) &&
         data.passCode is string && data.passCode.size() >= 4 && data.passCode.size() <= 8 &&
@@ -269,7 +228,7 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() && isValidId(adminUid);
     }
 
-    // 2. Guards Role Collection
+    // 2. Guards Role Collection (Verified Google Email must match Admin-created GUARD directory entry)
     match /guards/{guardUid} {
       allow get: if isValidId(guardUid) && (isOwner(guardUid) || isAdmin());
       allow list: if isAdmin();
@@ -283,8 +242,10 @@ service cloud.firestore {
             'claimProof' in incoming() &&
             incoming().claimProof is string &&
             isValidId(incoming().claimProof) &&
-            exists(/databases/$(database)/documents/pinCredentials/$(incoming().claimProof)) &&
-            get(/databases/$(database)/documents/pinCredentials/$(incoming().claimProof)).data.role == 'guard'
+            exists(/databases/$(database)/documents/directory/$(incoming().claimProof)) &&
+            get(/databases/$(database)/documents/directory/$(incoming().claimProof)).data.zone == 'GUARD' &&
+            request.auth.token.email is string &&
+            get(/databases/$(database)/documents/directory/$(incoming().claimProof)).data.email == request.auth.token.email.lower()
           )
         );
       allow update: if isAdmin() &&
@@ -300,12 +261,20 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isAdmin() &&
+      allow create: if isVerifiedUser() &&
         isValidId(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().uid == request.auth.uid &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role in ['host', 'guard'] &&
+            request.auth.token.email is string &&
+            incoming().email == request.auth.token.email.lower()
+          )
+        );
       allow update: if isVerifiedUser() &&
         isValidId(userId) &&
         isValidUserProfile(incoming()) &&
@@ -322,14 +291,13 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(userId);
     }
 
-    // 4. Directory Collection (Protected PII & PINs)
+    // 4. Directory Collection (Protected Google-Authenticated Staff, Guards, Residents & Family)
     match /directory/{entryId} {
       allow get: if isValidId(entryId) && (
         isAdmin() ||
         (isVerifiedUser() && (
           existing().uid == request.auth.uid ||
           existing().primaryHostUid == request.auth.uid ||
-          existing().email == request.auth.token.email ||
           (request.auth.token.email is string && existing().email == request.auth.token.email.lower())
         ))
       );
@@ -337,7 +305,6 @@ service cloud.firestore {
         isVerifiedUser() && (
           resource.data.uid == request.auth.uid ||
           resource.data.primaryHostUid == request.auth.uid ||
-          resource.data.email == request.auth.token.email ||
           (request.auth.token.email is string && resource.data.email == request.auth.token.email.lower())
         )
       );
@@ -369,33 +336,14 @@ service cloud.firestore {
           isAdmin() ||
           (
             existing().zone in ['GUARD', 'OFFICE', 'RESIDENTIAL'] &&
-            'claimHash' in existing() &&
-            existing().claimHash is string &&
-            'claimProof' in incoming() &&
-            incoming().claimProof is string &&
-            incoming().claimProof == existing().claimHash + '_' + request.auth.uid &&
+            request.auth.token.email is string &&
+            existing().email == request.auth.token.email.lower() &&
             incoming().uid == request.auth.uid &&
             incoming().zone == existing().zone &&
             incoming().unit == existing().unit &&
             incoming().name == existing().name &&
-            incoming().phone == existing().phone &&
-            incoming().pin == existing().pin &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'claimProof', 'updatedAt'])
-          ) ||
-          (
-            (
-              existing().uid == request.auth.uid ||
-              existing().email == request.auth.token.email ||
-              (request.auth.token.email is string && existing().email == request.auth.token.email.lower())
-            ) &&
-            (!('uid' in incoming()) || incoming().uid == request.auth.uid) &&
-            incoming().zone == existing().zone &&
-            incoming().unit == existing().unit &&
-            incoming().name == existing().name &&
-            incoming().phone == existing().phone &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'pin', 'claimHash', 'phoneHash', 'pinMustChange', 'pinResetRequested', 'uid', 'updatedAt'
-            ])
+            incoming().email == existing().email &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'updatedAt'])
           )
         );
       allow delete: if isValidId(entryId) && (
@@ -404,90 +352,24 @@ service cloud.firestore {
       );
     }
 
-    // 4b. Hashed Mobile + PIN Credentials Collection
-    match /pinCredentials/{credHash} {
-      allow get: if isVerifiedUser() && isValidId(credHash);
-      allow list: if isAdmin();
-      allow create: if isVerifiedUser() &&
-        isValidId(credHash) &&
-        isValidPinCredential(incoming()) &&
-        incoming().credHash == credHash &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time && (
-          isAdmin() ||
-          (
-            incoming().role in ['guard', 'host'] &&
-            isValidId(incoming().directoryIds[0]) &&
-            exists(/databases/$(database)/documents/directory/$(incoming().directoryIds[0])) &&
-            (
-              get(/databases/$(database)/documents/directory/$(incoming().directoryIds[0])).data.uid == request.auth.uid ||
-              get(/databases/$(database)/documents/directory/$(incoming().directoryIds[0])).data.primaryHostUid == request.auth.uid
-            )
-          )
-        );
-      allow update: if isAdmin() &&
-        isValidId(credHash) &&
-        isValidPinCredential(incoming()) &&
-        incoming().credHash == existing().credHash &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'phone', 'phoneHash', 'role', 'name', 'directoryIds', 'pinMustChange', 'updatedAt'
-        ]);
-      allow delete: if isValidId(credHash) && (
-        isAdmin() ||
-        (
-          isVerifiedUser() &&
-          existing().directoryIds.size() > 0 &&
-          isValidId(existing().directoryIds[0]) &&
-          exists(/databases/$(database)/documents/directory/$(existing().directoryIds[0])) &&
-          (
-            get(/databases/$(database)/documents/directory/$(existing().directoryIds[0])).data.uid == request.auth.uid ||
-            get(/databases/$(database)/documents/directory/$(existing().directoryIds[0])).data.primaryHostUid == request.auth.uid
-          )
-        )
-      );
-    }
-
-    // 4c. Hashed Mobile PIN Reset Requests Collection
-    match /pinResetRequests/{phoneHash} {
-      allow get: if isValidId(phoneHash) && (
-        isAdmin() ||
-        (isVerifiedUser() && existing().requestedByUid == request.auth.uid)
-      );
-      allow list: if isAdmin();
-      allow create: if isVerifiedUser() &&
-        isValidId(phoneHash) &&
-        isValidPinResetRequest(incoming()) &&
-        incoming().phoneHash == phoneHash &&
-        incoming().requestedByUid == request.auth.uid &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
-        isValidId(phoneHash) &&
-        isValidPinResetRequest(incoming()) &&
-        incoming().phoneHash == existing().phoneHash &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
-          isAdmin() ||
-          (
-            incoming().requestedByUid == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['requestedByUid', 'updatedAt'])
-          )
-        );
-      allow delete: if isAdmin() && isValidId(phoneHash);
-    }
-
-    // 5. Public Campus Destinations (Non-PII Split Collection)
+    // 5. Campus Destinations (Routing Labels for Gate Check-in)
     match /destinations/{destId} {
       allow get: if isValidId(destId) && (
         isAdmin() ||
         isGuard() ||
-        (isVerifiedUser() && (existing().hostUid == request.auth.uid || existing().primaryHostUid == request.auth.uid))
+        (isVerifiedUser() && (
+          existing().hostUid == request.auth.uid ||
+          existing().primaryHostUid == request.auth.uid ||
+          (request.auth.token.email is string && existing().hostEmail == request.auth.token.email.lower())
+        ))
       );
       allow list: if isAdmin() ||
         isGuard() ||
-        (isVerifiedUser() && (resource.data.hostUid == request.auth.uid || resource.data.primaryHostUid == request.auth.uid));
+        (isVerifiedUser() && (
+          resource.data.hostUid == request.auth.uid ||
+          resource.data.primaryHostUid == request.auth.uid ||
+          (request.auth.token.email is string && resource.data.hostEmail == request.auth.token.email.lower())
+        ));
       allow create: if isValidId(destId) &&
         isValidDestination(incoming()) &&
         incoming().createdAt == request.time && (
@@ -507,13 +389,16 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt && (
           (
             isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['zone', 'unit', 'hostName', 'label', 'hostUid', 'primaryHostUid'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['zone', 'unit', 'hostName', 'label', 'hostUid', 'hostEmail', 'primaryHostUid'])
           ) ||
           (
             isVerifiedUser() &&
             isValidId(destId.replace('^dest_', '')) &&
             exists(/databases/$(database)/documents/directory/$(destId.replace('^dest_', ''))) &&
-            get(/databases/$(database)/documents/directory/$(destId.replace('^dest_', ''))).data.uid == request.auth.uid &&
+            (
+              get(/databases/$(database)/documents/directory/$(destId.replace('^dest_', ''))).data.uid == request.auth.uid ||
+              (request.auth.token.email is string && get(/databases/$(database)/documents/directory/$(destId.replace('^dest_', ''))).data.email == request.auth.token.email.lower())
+            ) &&
             incoming().hostUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['hostUid'])
           )
@@ -548,7 +433,8 @@ service cloud.firestore {
         (isVerifiedUser() && (
           existing().hostUid == request.auth.uid ||
           existing().createdByUid == request.auth.uid ||
-          ('hostUids' in existing() && request.auth.uid in existing().hostUids)
+          ('hostUids' in existing() && request.auth.uid in existing().hostUids) ||
+          (request.auth.token.email is string && 'hostEmails' in existing() && request.auth.token.email.lower() in existing().hostEmails)
         ))
       );
       allow list: if isAdmin() ||
@@ -556,7 +442,8 @@ service cloud.firestore {
         (isVerifiedUser() && (
           resource.data.hostUid == request.auth.uid ||
           resource.data.createdByUid == request.auth.uid ||
-          ('hostUids' in resource.data && request.auth.uid in resource.data.hostUids)
+          ('hostUids' in resource.data && request.auth.uid in resource.data.hostUids) ||
+          (request.auth.token.email is string && 'hostEmails' in resource.data && request.auth.token.email.lower() in resource.data.hostEmails)
         ));
       allow create: if isVerifiedUser() &&
         isValidId(visitorId) &&
@@ -584,7 +471,8 @@ service cloud.firestore {
             (
               existing().hostUid == request.auth.uid ||
               existing().createdByUid == request.auth.uid ||
-              ('hostUids' in existing() && request.auth.uid in existing().hostUids)
+              ('hostUids' in existing() && request.auth.uid in existing().hostUids) ||
+              (request.auth.token.email is string && 'hostEmails' in existing() && request.auth.token.email.lower() in existing().hostEmails)
             ) &&
             existing().status == 'PENDING' &&
             incoming().status in ['APPROVED', 'DENIED'] &&

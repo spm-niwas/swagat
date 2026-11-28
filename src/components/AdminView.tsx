@@ -5,11 +5,11 @@ import {
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Edit3,
   Home,
-  KeyRound,
   Plus,
-  RotateCcw,
   Search,
+  Send,
   Sparkles,
   Trash2,
   Users,
@@ -21,12 +21,12 @@ import type {
   VisitorRecord,
 } from '../types/swagat';
 import {
-  computePhoneHash,
   displayIndianMobile,
   formatTitleCaseValue,
   isSameUnit,
   isValidIndianMobile,
   normalizeIndianMobile,
+  validateGoogleEmail,
 } from '../utils/formatters';
 import { generateSecurityBriefingApi } from '../services/api';
 import { MobileInput } from './MobileInput';
@@ -35,31 +35,32 @@ interface AdminViewProps {
   visitors: VisitorRecord[];
   directory: DirectoryEntry[];
   housingUnits: string[];
-  pinResetPhoneHashes?: string[];
   onAddDirectoryEntries: (entries: Array<Omit<DirectoryEntry, 'id'>>) => Promise<void>;
+  onUpdateDirectoryEntries: (
+    updates: Array<{ id: string; patch: Partial<DirectoryEntry> }>
+  ) => Promise<void>;
   onAddHousingUnits: (unitsText: string) => Promise<{ added: string[] }>;
   onDeleteHousingUnit: (unit: string) => Promise<void>;
-  onTagHostToHousingUnit: (phone: string, unit: string) => Promise<void>;
-  onResetUserPin: (entry: DirectoryEntry) => Promise<void>;
+  onTagHostToHousingUnit: (hostKey: string, unit: string) => Promise<void>;
   onDeleteDirectoryEntry: (id: string) => Promise<void>;
-  onDeleteEmployeeByPhone: (phone: string) => Promise<void>;
-  onShareCredentials: (name: string, phone: string, pin: string) => void;
+  onDeleteUser: (opts: { email?: string; phone?: string; id?: string }) => Promise<void>;
+  onShareInvite: (name: string, email: string, phone?: string, unit?: string) => void;
   onRequestConfirm: (cfg: ConfirmDialogConfig) => void;
   onShowToast: (msg: string) => void;
 }
 
-type AdminSection = 'none' | 'users' | 'housing' | 'resets';
+type AdminSection = 'none' | 'users' | 'housing';
 
 interface ConsolidatedUser {
+  userKey: string;
   primaryId: string;
   name: string;
+  email: string;
   phone: string;
-  pin: string;
-  pinMustChange: boolean;
-  pinResetRequested: boolean;
   officeRec: DirectoryEntry | null;
   resRecs: DirectoryEntry[];
   guardRec: DirectoryEntry | null;
+  allEntries: DirectoryEntry[];
   category: 'OFFICE' | 'OFFICE_RES' | 'GUARD';
 }
 
@@ -67,15 +68,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
   visitors,
   directory,
   housingUnits,
-  pinResetPhoneHashes = [],
   onAddDirectoryEntries,
+  onUpdateDirectoryEntries,
   onAddHousingUnits,
   onDeleteHousingUnit,
   onTagHostToHousingUnit,
-  onResetUserPin,
   onDeleteDirectoryEntry,
-  onDeleteEmployeeByPhone,
-  onShareCredentials,
+  onDeleteUser,
+  onShareInvite,
   onRequestConfirm,
   onShowToast,
 }) => {
@@ -87,9 +87,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [newCategory, setNewCategory] = useState<'OFFICE' | 'GUARD'>('OFFICE');
   const [newOfficeUnit, setNewOfficeUnit] = useState('');
   const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [phoneError, setPhoneError] = useState('');
   const [savingUser, setSavingUser] = useState(false);
+
+  // Edit User Form
+  const [editingUserKey, setEditingUserKey] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editUnit, setEditUnit] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editEmailError, setEditEmailError] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editPhoneError, setEditPhoneError] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Housing Units State
   const [housingTab, setHousingTab] = useState<'tag' | 'tagged' | 'houses'>('tag');
@@ -98,7 +110,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [savingHouses, setSavingHouses] = useState(false);
   const [hostSearchQuery, setHostSearchQuery] = useState('');
   const [unitSearchQuery, setUnitSearchQuery] = useState('');
-  const [selectedTagHostPhone, setSelectedTagHostPhone] = useState('');
+  const [selectedTagHostKey, setSelectedTagHostKey] = useState('');
   const [selectedTagUnit, setSelectedTagUnit] = useState('');
   const [hostDropdownOpen, setHostDropdownOpen] = useState(false);
   const [unitDropdownOpen, setUnitDropdownOpen] = useState(false);
@@ -122,70 +134,41 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // AI Security Briefing
   const [briefingText, setBriefingText] = useState('');
   const [briefingLoading, setBriefingLoading] = useState(false);
-  const [resetHashMatchedPhones, setResetHashMatchedPhones] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    let active = true;
-    if (!pinResetPhoneHashes || pinResetPhoneHashes.length === 0) {
-      setResetHashMatchedPhones(new Set());
-      return;
-    }
-    const targetHashes = new Set(pinResetPhoneHashes);
-    const phones = Array.from(
-      new Set(
-        directory
-          .filter((d) => d.zone !== 'SUPERADMIN' && d.zone !== 'ADMIN' && Boolean(d.phone))
-          .map((d) => normalizeIndianMobile(d.phone))
-          .filter((p) => p.length === 10)
-      )
-    );
-    Promise.all(
-      phones.map(async (p) => ({
-        phone: p,
-        hash: await computePhoneHash(p),
-      }))
-    ).then((results) => {
-      if (!active) return;
-      const matched = new Set<string>();
-      for (const r of results) {
-        if (targetHashes.has(r.hash)) matched.add(r.phone);
-      }
-      setResetHashMatchedPhones(matched);
-    });
-    return () => {
-      active = false;
-    };
-  }, [directory, pinResetPhoneHashes]);
 
   const officeInside = visitors.filter((v) => v.zone === 'OFFICE' && v.status === 'APPROVED').length;
   const resInside = visitors.filter((v) => v.zone === 'RESIDENTIAL' && v.status === 'APPROVED').length;
   const pendingCount = visitors.filter((v) => v.status === 'PENDING').length;
 
-  // Consolidate Mobile+PIN directory entries by phone (exclude Google-only Super Admin & Admins)
+  // Consolidate directory entries by Google ID (fallback phone/id for legacy records)
   const consolidated: ConsolidatedUser[] = (() => {
     const groupedMap = new Map<string, Omit<ConsolidatedUser, 'category'>>();
     directory.forEach((d) => {
       if (d.zone === 'SUPERADMIN' || d.zone === 'ADMIN') return;
+      const cleanEmail = (d.email || '').trim().toLowerCase();
       const cleanPhone = normalizeIndianMobile(d.phone);
-      const key = `USER_${d.phone}`;
-      if (!groupedMap.has(key)) {
-        groupedMap.set(key, {
+      const userKey = cleanEmail
+        ? `EMAIL_${cleanEmail}`
+        : cleanPhone
+          ? `PHONE_${cleanPhone}`
+          : `ID_${d.id}`;
+
+      if (!groupedMap.has(userKey)) {
+        groupedMap.set(userKey, {
+          userKey,
           primaryId: d.id,
           name: d.name,
-          phone: d.phone,
-          pin: d.pin,
-          pinMustChange: Boolean(d.pinMustChange),
-          pinResetRequested:
-            Boolean(d.pinResetRequested) || resetHashMatchedPhones.has(cleanPhone),
+          email: cleanEmail,
+          phone: cleanPhone || d.phone || '',
           officeRec: null,
           resRecs: [],
           guardRec: null,
+          allEntries: [],
         });
       }
-      const g = groupedMap.get(key)!;
-      if (d.pinResetRequested || resetHashMatchedPhones.has(cleanPhone)) {
-        g.pinResetRequested = true;
-      }
+      const g = groupedMap.get(userKey)!;
+      g.allEntries.push(d);
+      if (!g.email && cleanEmail) g.email = cleanEmail;
+      if (!g.phone && cleanPhone) g.phone = cleanPhone;
       if (d.zone === 'OFFICE') g.officeRec = d;
       else if (d.zone === 'RESIDENTIAL') g.resRecs.push(d);
       else if (d.zone === 'GUARD') g.guardRec = d;
@@ -198,8 +181,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
       return { ...g, category };
     });
   })();
-
-  const resetRequesters = consolidated.filter((item) => item.pinResetRequested);
 
   const handleGenerateBriefing = async () => {
     setBriefingLoading(true);
@@ -221,12 +202,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const handleAddUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = newName.trim();
+    const emailCheck = validateGoogleEmail(newEmail, { allowSuperAdmin: true });
     const cleanPhone = normalizeIndianMobile(newPhone);
     const officeUnit = newOfficeUnit.trim();
-    const pin = String(Math.floor(1000 + Math.random() * 9000));
 
     if (!name) {
       onShowToast('Enter Full Name.');
+      return;
+    }
+    if (newCategory === 'OFFICE' && !officeUnit) {
+      onShowToast('Enter the Designation.');
+      return;
+    }
+    if (!emailCheck.valid) {
+      setEmailError(emailCheck.error);
+      onShowToast(emailCheck.error);
+      return;
+    }
+    if (consolidated.some((u) => u.email === emailCheck.email)) {
+      const msg = 'This Google ID is already registered in Users.';
+      setEmailError(msg);
+      onShowToast(msg);
       return;
     }
     if (!isValidIndianMobile(cleanPhone)) {
@@ -234,48 +230,91 @@ export const AdminView: React.FC<AdminViewProps> = ({
       onShowToast('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9.');
       return;
     }
-    if (newCategory === 'OFFICE' && !officeUnit) {
-      onShowToast('Enter the Designation.');
-      return;
-    }
 
-    const recordsToCreate: Array<Omit<DirectoryEntry, 'id'>> = [];
-    if (newCategory === 'GUARD') {
-      recordsToCreate.push({
-        zone: 'GUARD',
-        unit: officeUnit || 'Main Gate',
-        name,
-        phone: cleanPhone,
-        pin,
-        pinMustChange: true,
-        pinResetRequested: false,
-      });
-    } else {
-      recordsToCreate.push({
-        zone: 'OFFICE',
-        unit: officeUnit,
-        name,
-        phone: cleanPhone,
-        pin,
-        pinMustChange: true,
-        pinResetRequested: false,
-      });
-    }
+    const assignedUnit =
+      newCategory === 'GUARD' ? officeUnit || 'Main Gate' : officeUnit;
 
+    setEmailError('');
+    setPhoneError('');
     setSavingUser(true);
     try {
-      await onAddDirectoryEntries(recordsToCreate);
+      await onAddDirectoryEntries([
+        {
+          zone: newCategory,
+          unit: assignedUnit,
+          name,
+          email: emailCheck.email,
+          phone: cleanPhone,
+        },
+      ]);
       setNewOfficeUnit('');
       setNewName('');
+      setNewEmail('');
       setNewPhone('');
-      setPhoneError('');
       setOpenSection('users');
       setUsersTab('added');
-      onShareCredentials(name, cleanPhone, pin);
+      onShareInvite(name, emailCheck.email, cleanPhone, assignedUnit);
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Could not register user.');
     } finally {
       setSavingUser(false);
+    }
+  };
+
+  const handleSaveUserEdit = async (item: ConsolidatedUser) => {
+    const name = editName.trim();
+    const unit = editUnit.trim();
+    const emailCheck = validateGoogleEmail(editEmail, { allowSuperAdmin: true });
+    const cleanPhone = normalizeIndianMobile(editPhone);
+
+    if (!name) {
+      onShowToast('Enter Full Name.');
+      return;
+    }
+    if (!emailCheck.valid) {
+      setEditEmailError(emailCheck.error);
+      onShowToast(emailCheck.error);
+      return;
+    }
+    if (
+      consolidated.some(
+        (u) => u.userKey !== item.userKey && u.email === emailCheck.email
+      )
+    ) {
+      const msg = 'Another user already uses this Google ID.';
+      setEditEmailError(msg);
+      onShowToast(msg);
+      return;
+    }
+    if (editPhone.trim() && !isValidIndianMobile(cleanPhone)) {
+      setEditPhoneError('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9.');
+      onShowToast('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9.');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const primaryUnitTarget = item.guardRec || item.officeRec;
+      const updates = item.allEntries.map((entry) => ({
+        id: entry.id,
+        patch: {
+          name,
+          email: emailCheck.email,
+          phone: cleanPhone,
+          ...(primaryUnitTarget && entry.id === primaryUnitTarget.id && unit
+            ? { unit }
+            : {}),
+        },
+      }));
+      await onUpdateDirectoryEntries(updates);
+      setEditingUserKey(null);
+      setEditEmailError('');
+      setEditPhoneError('');
+      onShowToast(`Updated ${name}'s details.`);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Could not update user.');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -312,7 +351,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const filteredTagHosts = taggableHosts.filter((h) => {
     const q = hostSearchQuery.trim().toLowerCase();
     if (!q) return true;
-    return h.name.toLowerCase().includes(q);
+    return h.name.toLowerCase().includes(q) || h.email.toLowerCase().includes(q);
   });
 
   const filteredHousingUnits = housingUnits.filter((unit) => {
@@ -322,7 +361,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   });
 
   const selectedTagHost =
-    taggableHosts.find((h) => h.phone === selectedTagHostPhone) || null;
+    taggableHosts.find((h) => h.userKey === selectedTagHostKey) || null;
   const selectedTagUnitValue =
     housingUnits.find((u) => u === selectedTagUnit) || '';
 
@@ -332,8 +371,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
       directory.some(
         (d) =>
           d.zone === 'RESIDENTIAL' &&
-          normalizeIndianMobile(d.phone) === normalizeIndianMobile(selectedTagHost.phone) &&
-          isSameUnit(d.unit, selectedTagUnitValue)
+          isSameUnit(d.unit, selectedTagUnitValue) &&
+          ((selectedTagHost.email &&
+            (d.email || '').trim().toLowerCase() === selectedTagHost.email) ||
+            (selectedTagHost.phone &&
+              normalizeIndianMobile(d.phone) === normalizeIndianMobile(selectedTagHost.phone)))
       )
   );
 
@@ -342,14 +384,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
       onShowToast('Select both a host and a housing unit.');
       return;
     }
+    if (!selectedTagHost.email) {
+      onShowToast(`Add a Google ID for ${selectedTagHost.name} in Users → Added Users first.`);
+      return;
+    }
     if (isAlreadyTagged) {
       onShowToast(`${selectedTagHost.name} is already tagged to ${selectedTagUnitValue}.`);
       return;
     }
     setTaggingHost(true);
     try {
-      await onTagHostToHousingUnit(selectedTagHost.phone, selectedTagUnitValue);
-      setSelectedTagHostPhone('');
+      await onTagHostToHousingUnit(selectedTagHost.email, selectedTagUnitValue);
+      setSelectedTagHostKey('');
       setSelectedTagUnit('');
       setHostSearchQuery('');
       setUnitSearchQuery('');
@@ -446,7 +492,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
         </div>
       </div>
 
-      {/* Management Section: Users, Housing Units, PIN Reset Requests */}
+      {/* Management Section: Users & Housing Units */}
       <div className="space-y-3">
         {/* 1. Users Toggle */}
         <button
@@ -503,7 +549,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     Register Office Staff or Guard
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Auto-generates a 4-digit PIN & prepares WhatsApp share
+                    Sign-in is through Google ID; Mobile is saved for WhatsApp & contact
                   </p>
                 </div>
 
@@ -553,9 +599,31 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     type="text"
                     value={newOfficeUnit}
                     onChange={(e) => setNewOfficeUnit(formatTitleCaseValue(e.target.value))}
-                    placeholder="Designation"
+                    placeholder={newCategory === 'GUARD' ? 'Gate / Post (Main Gate)' : 'Designation *'}
                     className="w-full min-h-[44px] bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
+
+                  <div className="space-y-1">
+                    <input
+                      type="email"
+                      value={newEmail}
+                      onChange={(e) => {
+                        setNewEmail(e.target.value);
+                        if (emailError) setEmailError('');
+                      }}
+                      placeholder="Google ID * (Gmail, Googlemail, or Google domain)"
+                      aria-label="Google ID"
+                      aria-invalid={Boolean(emailError)}
+                      className={`w-full min-h-[44px] bg-white border rounded-xl px-3.5 py-2.5 text-sm font-medium placeholder:font-normal focus:outline-none focus:ring-2 ${
+                        emailError
+                          ? 'border-rose-400 focus:ring-rose-500'
+                          : 'border-slate-200 focus:ring-blue-500'
+                      }`}
+                    />
+                    {emailError && (
+                      <p className="text-[11px] font-semibold text-rose-600 px-1">{emailError}</p>
+                    )}
+                  </div>
 
                   <MobileInput
                     value={newPhone}
@@ -594,13 +662,89 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     const cat = categoryLabelMap[item.category];
                     const officeLine = item.guardRec?.unit || item.officeRec?.unit || '';
                     const flatLine = item.resRecs.map((r) => r.unit).join(', ');
-                    const primaryEntry = item.officeRec || item.resRecs[0] || item.guardRec;
+                    const isEditing = editingUserKey === item.userKey;
+
+                    if (isEditing) {
+                      return (
+                        <div
+                          key={item.userKey}
+                          className="rounded-2xl px-4 py-3.5 border border-indigo-200 bg-indigo-50/40 space-y-2.5"
+                        >
+                          <p className="text-xs font-bold text-indigo-800">Edit User Details</p>
+                          <input
+                            type="text"
+                            value={editName}
+                            onChange={(e) => setEditName(formatTitleCaseValue(e.target.value))}
+                            placeholder="Full Name *"
+                            className="w-full min-h-[40px] bg-white border border-indigo-200 rounded-xl px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                          {(item.officeRec || item.guardRec) && (
+                            <input
+                              type="text"
+                              value={editUnit}
+                              onChange={(e) => setEditUnit(formatTitleCaseValue(e.target.value))}
+                              placeholder={item.guardRec ? 'Gate / Post' : 'Designation'}
+                              className="w-full min-h-[40px] bg-white border border-indigo-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          )}
+                          <div className="space-y-1">
+                            <input
+                              type="email"
+                              value={editEmail}
+                              onChange={(e) => {
+                                setEditEmail(e.target.value);
+                                if (editEmailError) setEditEmailError('');
+                              }}
+                              placeholder="Google ID * (Gmail, Googlemail, or Google domain)"
+                              className={`w-full min-h-[40px] bg-white border rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 ${
+                                editEmailError
+                                  ? 'border-rose-400 focus:ring-rose-500'
+                                  : 'border-indigo-200 focus:ring-indigo-500'
+                              }`}
+                            />
+                            {editEmailError && (
+                              <p className="text-[11px] font-semibold text-rose-600 px-1">{editEmailError}</p>
+                            )}
+                          </div>
+                          <MobileInput
+                            value={editPhone}
+                            onChange={(formatted) => setEditPhone(formatted)}
+                            placeholder="Mobile"
+                            ariaLabel="Mobile"
+                            externalError={editPhoneError}
+                            onErrorChange={(err) => setEditPhoneError(err)}
+                            className="w-full min-h-[40px] bg-white border border-indigo-200 rounded-xl px-3 py-2 text-sm font-semibold font-mono-tabular focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                          <div className="grid grid-cols-2 gap-2 pt-1">
+                            <button
+                              type="button"
+                              disabled={savingEdit}
+                              onClick={() => handleSaveUserEdit(item)}
+                              className="min-h-[40px] py-2 px-3 rounded-xl bg-indigo-900 hover:bg-indigo-950 disabled:opacity-60 text-white text-xs font-bold transition"
+                            >
+                              {savingEdit ? 'Saving...' : 'Save'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingUserKey(null);
+                                setEditEmailError('');
+                                setEditPhoneError('');
+                              }}
+                              className="min-h-[40px] py-2 px-3 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
 
                     return (
                       <div
-                        key={`${item.category}_${item.phone}`}
+                        key={item.userKey}
                         className={`rounded-2xl px-4 py-3.5 border space-y-2.5 ${
-                          item.pinResetRequested
+                          !item.email
                             ? 'bg-amber-50/70 border-amber-300'
                             : 'bg-slate-50/90 border-slate-200/80'
                         }`}
@@ -614,55 +758,83 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               {cat.label}
                             </span>
                           </div>
+                          {item.email ? (
+                            <p className="text-xs font-medium text-indigo-700 break-all">
+                              {item.email}
+                            </p>
+                          ) : (
+                            <p className="text-xs font-bold text-amber-800">
+                              Google ID required — tap Edit to add
+                            </p>
+                          )}
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
                             {officeLine && <span>{officeLine}</span>}
-                            {officeLine && <span className="text-slate-300">•</span>}
-                            <span className="font-mono-tabular">
-                              {displayIndianMobile(item.phone)}
-                            </span>
+                            {officeLine && item.phone && <span className="text-slate-300">•</span>}
+                            {item.phone && (
+                              <span className="font-mono-tabular">
+                                {displayIndianMobile(item.phone)}
+                              </span>
+                            )}
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
-                          <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-                            {flatLine && (
-                              <span className="font-semibold text-emerald-800 inline-flex items-center gap-1.5">
-                                <Home className="w-3.5 h-3.5 shrink-0" />
-                                <span>{flatLine}</span>
-                              </span>
-                            )}
-                            {item.pinMustChange && (
-                              <span className="font-mono-tabular font-semibold text-amber-700">
-                                Temp PIN: {item.pin}
-                              </span>
-                            )}
+                        {flatLine && (
+                          <div className="text-xs">
+                            <span className="font-semibold text-emerald-800 inline-flex items-center gap-1.5">
+                              <Home className="w-3.5 h-3.5 shrink-0" />
+                              <span>{flatLine}</span>
+                            </span>
                           </div>
-                          <div className="flex items-center gap-2 ml-auto shrink-0">
-                            {primaryEntry && (
-                              <button
-                                type="button"
-                                onClick={() => onResetUserPin(primaryEntry)}
-                                className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition inline-flex items-center gap-1.5"
-                              >
-                                <KeyRound className="w-3.5 h-3.5" />
-                                <span>Reset PIN</span>
-                              </button>
-                            )}
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-slate-200/60">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingUserKey(item.userKey);
+                              setEditName(item.name);
+                              setEditUnit(officeLine);
+                              setEditEmail(item.email);
+                              setEditEmailError('');
+                              setEditPhone(item.phone ? displayIndianMobile(item.phone) : '');
+                              setEditPhoneError('');
+                            }}
+                            className="min-h-[34px] px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold transition inline-flex items-center gap-1.5"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                          {item.email && (
                             <button
                               type="button"
                               onClick={() =>
-                                onRequestConfirm({
-                                  title: 'Delete User',
-                                  message: `Delete ${item.name} (${displayIndianMobile(item.phone)}) from the campus directory?`,
-                                  onConfirm: () => onDeleteEmployeeByPhone(item.phone),
-                                })
+                                onShareInvite(item.name, item.email, item.phone, officeLine || flatLine)
                               }
-                              className="min-h-[34px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition inline-flex items-center gap-1.5"
+                              className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition inline-flex items-center gap-1.5"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Delete</span>
+                              <Send className="w-3.5 h-3.5" />
+                              <span>Invite</span>
                             </button>
-                          </div>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRequestConfirm({
+                                title: 'Delete User',
+                                message: `Delete ${item.name} (${item.email || displayIndianMobile(item.phone)}) from the campus directory?`,
+                                onConfirm: () =>
+                                  onDeleteUser({
+                                    email: item.email || undefined,
+                                    phone: item.phone || undefined,
+                                    id: item.primaryId,
+                                  }),
+                              })
+                            }
+                            className="min-h-[34px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition inline-flex items-center gap-1.5"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
                         </div>
                       </div>
                     );
@@ -794,7 +966,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         onFocus={() => setHostDropdownOpen(true)}
                         onChange={(e) => {
                           setHostSearchQuery(e.target.value);
-                          setSelectedTagHostPhone('');
+                          setSelectedTagHostKey('');
                           setHostDropdownOpen(true);
                         }}
                         placeholder="Search host name..."
@@ -806,7 +978,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           type="button"
                           onClick={() => {
                             setHostSearchQuery('');
-                            setSelectedTagHostPhone('');
+                            setSelectedTagHostKey('');
                             setHostDropdownOpen(true);
                           }}
                           aria-label="Clear host search"
@@ -824,14 +996,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             </p>
                           ) : (
                             filteredTagHosts.map((h) => {
-                              const isSelected = selectedTagHostPhone === h.phone;
+                              const isSelected = selectedTagHostKey === h.userKey;
                               const currentFlats = h.resRecs.map((r) => r.unit).join(', ');
                               return (
                                 <button
-                                  key={h.phone}
+                                  key={h.userKey}
                                   type="button"
                                   onClick={() => {
-                                    setSelectedTagHostPhone(h.phone);
+                                    setSelectedTagHostKey(h.userKey);
                                     setHostSearchQuery(h.name);
                                     setHostDropdownOpen(false);
                                   }}
@@ -844,7 +1016,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                       {h.name}
                                     </p>
                                     <p className="text-[11px] text-slate-500 truncate">
-                                      {h.officeRec?.unit || displayIndianMobile(h.phone)}
+                                      {h.officeRec?.unit || h.email || displayIndianMobile(h.phone)}
                                       {currentFlats ? ` · ${currentFlats}` : ''}
                                     </p>
                                   </div>
@@ -972,16 +1144,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   ) : (
                     taggedStaff.map((staff) => (
                       <div
-                        key={staff.phone}
+                        key={staff.userKey}
                         className="rounded-xl px-3 py-2.5 bg-slate-50/90 border border-slate-200/80 space-y-1"
                       >
                         <p className="text-xs font-bold text-slate-900 truncate">
                           {staff.name}{' '}
                           <span className="font-normal text-[11px] text-slate-500">
-                            · {staff.officeRec?.unit || 'Office Staff'} ·{' '}
-                            <span className="font-mono-tabular">
-                              {displayIndianMobile(staff.phone)}
-                            </span>
+                            · {staff.officeRec?.unit || 'Office Staff'}
+                            {staff.email ? ` · ${staff.email}` : ''}
                           </span>
                         </p>
                         {staff.resRecs.map((resEntry) => (
@@ -1075,67 +1245,6 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        )}
-
-
-        {/* 3. PIN Reset Requests Toggle */}
-        <button
-          type="button"
-          onClick={() => setOpenSection((prev) => (prev === 'resets' ? 'none' : 'resets'))}
-          className={`w-full min-h-[52px] font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border flex items-center justify-between transition ${
-            resetRequesters.length > 0
-              ? 'bg-amber-100/90 hover:bg-amber-100 text-slate-900 border-amber-300'
-              : 'bg-white hover:bg-slate-50 text-slate-900 border-slate-200/80'
-          }`}
-        >
-          <span className="flex items-center gap-2.5">
-            <RotateCcw className="w-4 h-4 text-amber-700" />
-            <span>PIN Reset Requests</span>
-            <span className="text-xs font-bold font-mono-tabular text-slate-700">
-              ({resetRequesters.length})
-            </span>
-          </span>
-          {openSection === 'resets' ? (
-            <ChevronUp className="w-4 h-4 text-slate-500" />
-          ) : (
-            <ChevronDown className="w-4 h-4 text-slate-500" />
-          )}
-        </button>
-
-        {openSection === 'resets' && (
-          <div className="bg-white rounded-2xl p-4 shadow-sm border border-amber-200/80 space-y-2.5">
-            {resetRequesters.length === 0 ? (
-              <p className="text-center py-4 text-xs text-slate-400">
-                No pending PIN reset requests.
-              </p>
-            ) : (
-              resetRequesters.map((item) => {
-                const primaryEntry = item.officeRec || item.resRecs[0] || item.guardRec;
-                return (
-                  <div
-                    key={item.phone}
-                    className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-100 space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-sm text-slate-900 truncate">{item.name}</span>
-                      <span className="text-xs font-semibold font-mono-tabular text-slate-500 shrink-0">
-                        {displayIndianMobile(item.phone)}
-                      </span>
-                    </div>
-                    {primaryEntry && (
-                      <button
-                        type="button"
-                        onClick={() => onResetUserPin(primaryEntry)}
-                        className="w-full min-h-[42px] py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
-                      >
-                        Reset PIN & Share
-                      </button>
-                    )}
-                  </div>
-                );
-              })
-            )}
           </div>
         )}
       </div>

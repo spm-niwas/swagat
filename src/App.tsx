@@ -16,10 +16,10 @@ import type {
 } from './types/swagat';
 import {
   canHostViewVisitor,
-  displayIndianMobile,
   formatDirectoryLabel,
   haversineMeters,
   isMobileDevice,
+  isSameDirectoryUser,
   normalizeIndianMobile,
   playGateDoorbellChime,
   SUPERADMIN_EMAIL,
@@ -29,16 +29,14 @@ import {
   addHousingUnitsApi,
   createDirectoryEntriesApi,
   createVisitor,
-  deleteDirectoryByPhoneApi,
+  deleteDirectoryByUserApi,
   deleteDirectoryEntryApi,
   deleteHousingUnitApi,
   fetchAppState,
-  requestPinResetApi,
   subscribeToAppEvents,
   updateBrandingLogoApi,
   updateDirectoryEntryApi,
   updateGeofenceApi,
-  updateUserPinByPhoneApi,
   updateVisitorStatusApi,
 } from './services/api';
 import {
@@ -48,20 +46,16 @@ import {
   fsAddHousingUnits,
   fsCreateDirectoryEntries,
   fsCreateVisitor,
-  fsDeleteDirectoryByPhone,
+  fsDeleteDirectoryByUser,
   fsDeleteDirectoryEntry,
   fsDeleteHousingUnit,
-  fsSubmitPinResetRequest,
   fsUpdateCampusSettings,
   fsUpdateDirectoryEntry,
-  fsUpdateUserPinByPhone,
   fsUpdateVisitorStatus,
-  fsVerifyAndClaimPinLogin,
   seedInitialFirestoreIfNeeded,
   signInWithGoogleFirebase,
   signOutFirebase,
   subscribeFirestoreCampusState,
-  syncMissingPinCredentialsIfNeeded,
 } from './services/firestoreSync';
 import { HeaderBar } from './components/HeaderBar';
 import { LoginView } from './components/LoginView';
@@ -71,49 +65,12 @@ import { AdminView } from './components/AdminView';
 import { SuperAdminView } from './components/SuperAdminView';
 import { BottomLeftRoleSwitcher } from './components/BottomLeftRoleSwitcher';
 import {
-  AdminLoginModal,
   ConfirmActionModal,
-  ForcePinModal,
-  ForgotPinModal,
   GuardGpsModal,
-  MobilePinGoogleModal,
   PassModal,
   SettingsModal,
-  ShareCredentialsModal,
+  ShareInviteModal,
 } from './components/Modals';
-
-const SESSION_STORAGE_KEY = 'swagat_session_v1';
-const PENDING_PIN_AUTH_KEY = 'swagat_pending_pin_auth_v1';
-const PIN_SESSION_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-
-interface PendingPinAuth {
-  mode: 'login' | 'forgot';
-  phone: string;
-  pin: string;
-}
-
-function readStoredPinSession(): UserSession | null {
-  try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as UserSession;
-    if (parsed.role === 'superadmin' || parsed.role === 'admin') {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-      return null;
-    }
-    if (typeof parsed.expiresAt !== 'number' || Date.now() >= parsed.expiresAt) {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-      return null;
-    }
-    if ((parsed.role === 'guard' || parsed.role === 'host') && !isMobileDevice()) {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
 const isDevConsole =
   import.meta.env.DEV ||
@@ -126,7 +83,6 @@ export default function App() {
   const [visitors, setVisitors] = useState<VisitorRecord[]>([]);
   const [directory, setDirectory] = useState<DirectoryEntry[]>([]);
   const [housingUnits, setHousingUnits] = useState<string[]>([]);
-  const [pinResetPhoneHashes, setPinResetPhoneHashes] = useState<string[]>([]);
   const [geofence, setGeofence] = useState<GeofenceConfig>({
     enabled: false,
     lat: null,
@@ -141,8 +97,8 @@ export default function App() {
 
   const [isMobile, setIsMobile] = useState<boolean>(() => isMobileDevice());
   const [devPreviewOverride, setDevPreviewOverride] = useState(false);
-  const [session, setSession] = useState<UserSession | null>(() => readStoredPinSession());
-  const [currentRole, setCurrentRole] = useState<RoleType>(() => session?.role || 'guard');
+  const [session, setSession] = useState<UserSession | null>(null);
+  const [currentRole, setCurrentRole] = useState<RoleType>('guard');
 
   useEffect(() => {
     const syncDevice = () => setIsMobile(isMobileDevice());
@@ -153,11 +109,6 @@ export default function App() {
       window.removeEventListener('orientationchange', syncDevice);
     };
   }, []);
-
-  // Security / Lockout state
-  const [failedAttempts, setFailedAttempts] = useState(0);
-  const [lockUntil, setLockUntil] = useState(0);
-  const [attemptHint, setAttemptHint] = useState('');
 
   // Alerts & Doorbell
   const [hostAlertsEnabled, setHostAlertsEnabled] = useState(
@@ -181,22 +132,12 @@ export default function App() {
   // Modals & Toasts
   const [activePassVisitor, setActivePassVisitor] = useState<VisitorRecord | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [forcePinOpen, setForcePinOpen] = useState(false);
-  const [forgotPinOpen, setForgotPinOpen] = useState(false);
-  const [adminLoginOpen, setAdminLoginOpen] = useState(false);
-  const [mobilePinAuthModal, setMobilePinAuthModal] = useState<{
-    open: boolean;
-    mode: 'login' | 'forgot';
-    phone: string;
-    pin: string;
-  }>({ open: false, mode: 'login', phone: '', pin: '' });
-  const pendingPinAuthRef = useRef<PendingPinAuth | null>(null);
   const fsUnsubRef = useRef<(() => void) | null>(null);
   const [confirmConfig, setConfirmConfig] = useState<ConfirmDialogConfig | null>(null);
   const [sharePayload, setSharePayload] = useState<{
     name: string;
-    phone: string;
-    pin: string;
+    email: string;
+    phone?: string;
     message: string;
   } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -212,110 +153,12 @@ export default function App() {
     if (Array.isArray(data.visitors)) setVisitors(data.visitors);
     if (Array.isArray(data.directory)) setDirectory(data.directory);
     if (Array.isArray(data.housingUnits)) setHousingUnits(data.housingUnits);
-    if (Array.isArray(data.pinResetPhoneHashes)) setPinResetPhoneHashes(data.pinResetPhoneHashes);
     if (data.geofence) setGeofence(data.geofence);
     if (data.branding) setLogoDataUrl(data.branding.logoDataUrl || '');
     setLoading(false);
   }, []);
 
-  const recordPinFailure = useCallback(() => {
-    setFailedAttempts((prev) => {
-      const nextFails = prev + 1;
-      const left = Math.max(0, 5 - nextFails);
-      if (nextFails >= 5) {
-        setLockUntil(Date.now() + 60000);
-        setAttemptHint('Locked 60s');
-        showToast('Locked for 60s after 5 wrong PIN attempts.');
-        return 0;
-      }
-      setAttemptHint(`${left} tries left`);
-      showToast(`Invalid Mobile or PIN (${left} tries left).`);
-      return nextFails;
-    });
-  }, [showToast]);
-
-  const completeCloudPinLogin = useCallback(
-    async (user: User, phone: string, pin: string): Promise<boolean> => {
-      if (Date.now() < lockUntil) {
-        const secs = Math.ceil((lockUntil - Date.now()) / 1000);
-        showToast(`Too many attempts. Try again in ${secs}s.`);
-        return false;
-      }
-
-      const result = await fsVerifyAndClaimPinLogin(user, phone, pin);
-      if (!result) {
-        recordPinFailure();
-        return false;
-      }
-
-      if (!isMobileDevice()) {
-        setAttemptHint('Mobile device required for Guard & Host');
-        showToast('Guard and Host portals can only be opened on a mobile device.');
-        return false;
-      }
-
-      setFailedAttempts(0);
-      setAttemptHint('');
-      setDevPreviewOverride(false);
-
-      const allowedUnits = result.directoryEntries
-        .filter((m) => m.zone === 'OFFICE' || m.zone === 'RESIDENTIAL')
-        .map(formatDirectoryLabel);
-
-      const now = Date.now();
-      const newSession: UserSession = {
-        name: result.name,
-        phone: result.phone,
-        email: user.email || '',
-        role: result.role,
-        allowedUnits,
-        loggedInAt: now,
-        expiresAt: now + PIN_SESSION_DURATION_MS,
-      };
-
-      if (fsUnsubRef.current) {
-        fsUnsubRef.current();
-        fsUnsubRef.current = null;
-      }
-      fsUnsubRef.current = subscribeFirestoreCampusState(
-        user,
-        {
-          authorized: true,
-          role: result.role,
-          isAdmin: false,
-          isGuard: result.role === 'guard',
-          name: result.name,
-          email: user.email || '',
-          phone: result.phone,
-          allowedUnits,
-        },
-        (partial) => applyServerState(partial)
-      );
-
-      setDirectory((prev) => {
-        const merged = new Map(prev.map((d) => [d.id, d]));
-        for (const d of result.directoryEntries) merged.set(d.id, d);
-        return Array.from(merged.values());
-      });
-      setSession(newSession);
-      setCurrentRole(result.role);
-      try {
-        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
-      } catch {
-        // ignore
-      }
-
-      if (result.pinMustChange) {
-        setForcePinOpen(true);
-      } else {
-        showToast(`Welcome, ${result.name}!`);
-      }
-      return true;
-    },
-    [applyServerState, lockUntil, recordPinFailure, showToast]
-  );
-
-  // Track Firebase Auth + attach Cloud Firestore listeners when authenticated; fallback to local Express API otherwise
+  // Track Firebase Google Auth + attach Cloud Firestore listeners when authorized
   useEffect(() => {
     let active = true;
     let sseUnsub: (() => void) | null = null;
@@ -335,11 +178,6 @@ export default function App() {
       if (active) {
         const msg = formatFirebaseAuthError(err);
         setAuthError(msg);
-        if (pendingPinAuthRef.current || sessionStorage.getItem(PENDING_PIN_AUTH_KEY)) {
-          setMobilePinAuthModal((prev) => ({ ...prev, open: true }));
-        } else {
-          setAdminLoginOpen(true);
-        }
         showToast(msg);
       }
     });
@@ -351,89 +189,16 @@ export default function App() {
 
       if (user) {
         setAuthError(null);
-        let pendingPin = pendingPinAuthRef.current;
-        if (!pendingPin) {
-          try {
-            const rawPending = sessionStorage.getItem(PENDING_PIN_AUTH_KEY);
-            if (rawPending) pendingPin = JSON.parse(rawPending) as PendingPinAuth;
-          } catch {
-            pendingPin = null;
-          }
-        }
-        pendingPinAuthRef.current = null;
-        try {
-          sessionStorage.removeItem(PENDING_PIN_AUTH_KEY);
-        } catch {
-          // ignore
-        }
-
-        if (pendingPin) {
-          setMobilePinAuthModal({ open: false, mode: 'login', phone: '', pin: '' });
-          try {
-            if (pendingPin.mode === 'forgot') {
-              await fsSubmitPinResetRequest(user, pendingPin.phone);
-              if (!active) return;
-              setForgotPinOpen(false);
-              setLoading(false);
-              showToast('PIN reset request sent to SPM NIWAS Admin!');
-              return;
-            }
-            const ok = await completeCloudPinLogin(user, pendingPin.phone, pendingPin.pin);
-            if (!active) return;
-            if (!ok) {
-              setLoading(false);
-            }
-            return;
-          } catch (err) {
-            if (active) {
-              setLoading(false);
-              const msg = formatFirebaseAuthError(err);
-              setAuthError(msg);
-              showToast(msg);
-            }
-            return;
-          }
-        }
-
-        const storedPinSession = readStoredPinSession();
-        if (
-          storedPinSession &&
-          (storedPinSession.role === 'host' || storedPinSession.role === 'guard')
-        ) {
-          fsUnsubRef.current = subscribeFirestoreCampusState(
-            user,
-            {
-              authorized: true,
-              role: storedPinSession.role,
-              isAdmin: false,
-              isGuard: storedPinSession.role === 'guard',
-              name: storedPinSession.name,
-              email: user.email || '',
-              phone: storedPinSession.phone,
-              allowedUnits: storedPinSession.allowedUnits,
-            },
-            (partial) => {
-              if (active) applyServerState(partial);
-            }
-          );
-          setSession(storedPinSession);
-          setCurrentRole(storedPinSession.role);
-          setLoading(false);
-          return;
-        }
-
         try {
           const resolved = await ensureAndResolveFirebaseUser(user);
           if (!active) return;
+
           if (!resolved.authorized) {
+            setSession(null);
             setLoading(false);
-            setSession((prev) =>
-              prev?.role === 'superadmin' || prev?.role === 'admin' ? null : prev
-            );
             setAuthError(
-              `Access denied for "${resolved.email || 'this Google account'}". Only ${SUPERADMIN_EMAIL} or an Approved Campus Admin Google ID can sign in.`
+              `Access denied for "${resolved.email || 'this Google account'}". Ask your SPM NIWAS Admin or Primary Host to register this Google ID first.`
             );
-            setAdminLoginOpen(true);
             return;
           }
 
@@ -441,8 +206,6 @@ export default function App() {
             await seedInitialFirestoreIfNeeded(user);
             if (!active) return;
           }
-          await syncMissingPinCredentialsIfNeeded();
-          if (!active) return;
 
           fsUnsubRef.current = subscribeFirestoreCampusState(user, resolved, (partial) => {
             if (active) applyServerState(partial);
@@ -450,15 +213,17 @@ export default function App() {
 
           setDevPreviewOverride(false);
           const cloudSession: UserSession = {
+            uid: user.uid,
             name: resolved.name,
-            phone: '',
+            phone: resolved.phone,
             email: resolved.email,
             role: resolved.role,
-            allowedUnits: [],
+            availableRoles: resolved.availableRoles,
+            allowedUnits: resolved.allowedUnits,
+            loggedInAt: Date.now(),
           };
           setSession(cloudSession);
           setCurrentRole(resolved.role);
-          setAdminLoginOpen(false);
         } catch (err) {
           if (active) {
             setLoading(false);
@@ -468,6 +233,9 @@ export default function App() {
           }
         }
       } else {
+        setSession(null);
+        setAuthError(null);
+        knownPendingIdsRef.current = null;
         fetchAppState()
           .then((data) => {
             if (!active) return;
@@ -487,70 +255,44 @@ export default function App() {
       authUnsub();
       cleanupSubs();
     };
-  }, [applyServerState, completeCloudPinLogin, showToast]);
+  }, [applyServerState, showToast]);
 
-  // Keep session allowedUnits synced if directory updates (e.g. residence allotted/vacated)
+  // Keep session allowedUnits & availableRoles synced if directory updates
   useEffect(() => {
     if (!session || directory.length === 0) return;
-    const matches = directory.filter(
-      (d) =>
-        (d.phone && d.phone.toLowerCase() === session.phone.toLowerCase()) ||
-        (session.email && d.email && d.email.toLowerCase() === session.email.toLowerCase())
-    );
-    if (matches.length > 0) {
-      const nextUnits = matches
-        .filter((m) => m.zone === 'OFFICE' || m.zone === 'RESIDENTIAL')
-        .map(formatDirectoryLabel);
-      if (JSON.stringify(nextUnits) !== JSON.stringify(session.allowedUnits)) {
-        const updated = { ...session, allowedUnits: nextUnits };
-        setSession(updated);
-        try {
-          localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(updated));
-        } catch {
-          // ignore
-        }
-      }
+    const matches = directory.filter((d) => isSameDirectoryUser(d, session));
+    const nextUnits = matches
+      .filter((m) => m.zone === 'OFFICE' || m.zone === 'RESIDENTIAL')
+      .map(formatDirectoryLabel);
+
+    const nextRoles: RoleType[] = [];
+    if (session.role === 'superadmin' || session.availableRoles?.includes('superadmin')) {
+      nextRoles.push('superadmin');
+    } else if (session.role === 'admin' || session.availableRoles?.includes('admin')) {
+      nextRoles.push('admin');
+    }
+    if (matches.some((m) => m.zone === 'GUARD')) nextRoles.push('guard');
+    if (matches.some((m) => m.zone === 'OFFICE' || m.zone === 'RESIDENTIAL')) {
+      nextRoles.push('host');
+    }
+    const resolvedRoles = nextRoles.length > 0 ? nextRoles : session.availableRoles || [session.role];
+
+    const unitsChanged = JSON.stringify(nextUnits) !== JSON.stringify(session.allowedUnits);
+    const rolesChanged =
+      JSON.stringify(resolvedRoles) !== JSON.stringify(session.availableRoles || [session.role]);
+
+    if (unitsChanged || rolesChanged) {
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              allowedUnits: nextUnits,
+              availableRoles: resolvedRoles,
+            }
+          : prev
+      );
     }
   }, [directory, session]);
-
-  // Enforce 1-week expiration for mobile + PIN sessions
-  useEffect(() => {
-    if (!session || session.role === 'superadmin' || session.role === 'admin' || devPreviewOverride) {
-      return;
-    }
-    const expiresAt = session.expiresAt;
-    if (typeof expiresAt !== 'number') return;
-
-    const expireIfNeeded = () => {
-      if (Date.now() < expiresAt) return;
-      setSession(null);
-      knownPendingIdsRef.current = null;
-      try {
-        localStorage.removeItem(SESSION_STORAGE_KEY);
-      } catch {
-        // ignore
-      }
-      showToast('Your 7-day session expired. Please log in again.');
-    };
-
-    const remainingMs = expiresAt - Date.now();
-    if (remainingMs <= 0) {
-      expireIfNeeded();
-      return;
-    }
-
-    const timer = setTimeout(expireIfNeeded, remainingMs);
-    const handleVisibilityOrFocus = () => {
-      if (document.visibilityState === 'visible') expireIfNeeded();
-    };
-    window.addEventListener('focus', expireIfNeeded);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('focus', expireIfNeeded);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
-    };
-  }, [session, devPreviewOverride, showToast]);
 
   // Unlock WebAudio on first user gesture when alerts enabled
   useEffect(() => {
@@ -647,7 +389,7 @@ export default function App() {
   const refreshGuardLocation = useCallback(
     (manual = false) => {
       if (!geofence.enabled || geofence.lat === null || geofence.lng === null) return;
-      if (session && session.role !== 'guard') return;
+      if (currentRole !== 'guard') return;
       if (!navigator.geolocation) {
         guardGeoRef.current.status = 'DENIED';
         if (manual) setGpsPopup({ open: true, reason: 'DENIED', distanceMeters: null });
@@ -673,14 +415,14 @@ export default function App() {
         },
         () => {
           guardGeoRef.current.status = 'DENIED';
-          if (manual || session?.role === 'guard') {
+          if (manual || currentRole === 'guard') {
             setGpsPopup({ open: true, reason: 'DENIED', distanceMeters: null });
           }
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
       );
     },
-    [geofence, session, showToast]
+    [geofence, currentRole, showToast]
   );
 
   useEffect(() => {
@@ -690,7 +432,7 @@ export default function App() {
   }, [currentRole, geofence.enabled, refreshGuardLocation]);
 
   const enforceGuardGeofence = useCallback(() => {
-    if (!session || session.role !== 'guard') return true;
+    if (currentRole !== 'guard') return true;
     if (!geofence.enabled || geofence.lat === null || geofence.lng === null) return true;
     if (guardGeoRef.current.status === 'INSIDE') return true;
     refreshGuardLocation(false);
@@ -704,100 +446,12 @@ export default function App() {
       setGpsPopup({ open: true, reason: 'DENIED', distanceMeters: null });
     }
     return false;
-  }, [session, geofence, refreshGuardLocation]);
+  }, [currentRole, geofence, refreshGuardLocation]);
 
-  // Authentication
-  const authenticateIdentifier = (identifier: string, pin: string): boolean => {
-    if (Date.now() < lockUntil) {
-      const secs = Math.ceil((lockUntil - Date.now()) / 1000);
-      showToast(`Too many attempts. Try again in ${secs}s.`);
-      return false;
-    }
-
-    const cleanInput = identifier.trim().toLowerCase();
-    if (!cleanInput || cleanInput === SUPERADMIN_EMAIL) {
-      showToast('Admin login requires Google Sign-In via the Admin button below.');
-      return false;
-    }
-
-    const matches = directory.filter((d) => {
-      if (d.zone === 'SUPERADMIN' || d.zone === 'ADMIN') return false;
-      const idMatch = Boolean(d.phone && d.phone.toLowerCase() === cleanInput);
-      return idMatch && d.pin === pin;
-    });
-
-    if (matches.length === 0) {
-      const nextFails = failedAttempts + 1;
-      const left = Math.max(0, 5 - nextFails);
-      if (nextFails >= 5) {
-        setLockUntil(Date.now() + 60000);
-        setFailedAttempts(0);
-        setAttemptHint('Locked 60s');
-        showToast('Locked for 60s after 5 wrong PIN attempts.');
-      } else {
-        setFailedAttempts(nextFails);
-        setAttemptHint(`${left} tries left`);
-        showToast(`Invalid credentials or PIN (${left} tries left).`);
-      }
-      return false;
-    }
-
-    setFailedAttempts(0);
-    setAttemptHint('');
-
-    const primary = matches[0];
-    let assignedRole: RoleType = 'host';
-    if (matches.some((m) => m.zone === 'GUARD')) {
-      assignedRole = 'guard';
-    }
-
-    if ((assignedRole === 'guard' || assignedRole === 'host') && !isMobileDevice()) {
-      setAttemptHint('Mobile device required for Guard & Host');
-      showToast('Guard and Host portals can only be opened on a mobile device.');
-      return false;
-    }
-
-    setDevPreviewOverride(false);
-    const allowedUnits = matches
-      .filter((m) => m.zone === 'OFFICE' || m.zone === 'RESIDENTIAL')
-      .map(formatDirectoryLabel);
-
-    const now = Date.now();
-    const newSession: UserSession = {
-      name: primary.name,
-      phone: primary.phone,
-      email: primary.email || '',
-      role: assignedRole,
-      allowedUnits,
-      loggedInAt: now,
-      expiresAt: now + PIN_SESSION_DURATION_MS,
-    };
-
-    setSession(newSession);
-    setCurrentRole(assignedRole);
-    try {
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newSession));
-    } catch {
-      // ignore
-    }
-
-    if (matches.some((m) => m.pinMustChange)) {
-      setForcePinOpen(true);
-    } else {
-      showToast(`Welcome, ${primary.name}!`);
-    }
-    return true;
-  };
-
+  // Google Sign-In
   const handleGoogleLogin = async () => {
     setAuthError(null);
     setGoogleLoading(true);
-    pendingPinAuthRef.current = null;
-    try {
-      sessionStorage.removeItem(PENDING_PIN_AUTH_KEY);
-    } catch {
-      // ignore
-    }
     try {
       const user = await signInWithGoogleFirebase();
       if (user) {
@@ -806,40 +460,6 @@ export default function App() {
         showToast('Redirecting to Google Sign-In...');
       }
     } catch (err) {
-      const msg = formatFirebaseAuthError(err);
-      setAuthError(msg);
-      showToast(msg);
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
-
-  const handleMobilePinGoogleLogin = async () => {
-    setAuthError(null);
-    setGoogleLoading(true);
-    const pending: PendingPinAuth = {
-      mode: mobilePinAuthModal.mode,
-      phone: mobilePinAuthModal.phone,
-      pin: mobilePinAuthModal.pin,
-    };
-    pendingPinAuthRef.current = pending;
-    try {
-      sessionStorage.setItem(PENDING_PIN_AUTH_KEY, JSON.stringify(pending));
-    } catch {
-      // ignore
-    }
-    try {
-      const user = await signInWithGoogleFirebase();
-      if (!user) {
-        showToast('Redirecting to Google Sign-In...');
-      }
-    } catch (err) {
-      pendingPinAuthRef.current = null;
-      try {
-        sessionStorage.removeItem(PENDING_PIN_AUTH_KEY);
-      } catch {
-        // ignore
-      }
       const msg = formatFirebaseAuthError(err);
       setAuthError(msg);
       showToast(msg);
@@ -856,6 +476,8 @@ export default function App() {
       const user = await signInWithGoogleFirebase();
       if (user) {
         showToast(`Signed in as ${user.email || user.displayName || 'Google User'}`);
+      } else {
+        showToast('Redirecting to Google Sign-In...');
       }
     } catch (err) {
       const msg = formatFirebaseAuthError(err);
@@ -864,47 +486,6 @@ export default function App() {
     } finally {
       setGoogleLoading(false);
     }
-  };
-
-  const handlePinLogin = async (phone: string, pin: string) => {
-    if (!phone || phone.length !== 10 || pin.length !== 4) {
-      showToast('Enter a valid 10-digit Mobile (starting with 6–9) & 4-digit PIN.');
-      return;
-    }
-    if (Date.now() < lockUntil) {
-      const secs = Math.ceil((lockUntil - Date.now()) / 1000);
-      showToast(`Too many attempts. Try again in ${secs}s.`);
-      return;
-    }
-
-    if (firebaseUser) {
-      try {
-        await completeCloudPinLogin(firebaseUser, phone, pin);
-      } catch (err) {
-        showToast(formatFirebaseAuthError(err));
-      }
-      return;
-    }
-
-    const hasLocalMatch = directory.some(
-      (d) =>
-        d.zone !== 'SUPERADMIN' &&
-        d.zone !== 'ADMIN' &&
-        normalizeIndianMobile(d.phone) === phone &&
-        d.pin === pin
-    );
-    if (hasLocalMatch) {
-      authenticateIdentifier(phone, pin);
-      return;
-    }
-
-    setAuthError(null);
-    setMobilePinAuthModal({
-      open: true,
-      mode: 'login',
-      phone,
-      pin,
-    });
   };
 
   const handleSwitchRole = (role: RoleType) => {
@@ -917,8 +498,8 @@ export default function App() {
       return;
     }
     if (session) {
-      if (session.role === 'guard' && role !== 'guard') return;
-      if (session.role === 'host' && role !== 'host') return;
+      const allowed = session.availableRoles || [session.role];
+      if (!allowed.includes(role)) return;
     }
     setCurrentRole(role);
   };
@@ -928,11 +509,6 @@ export default function App() {
     setDevPreviewOverride(false);
     setSession(null);
     setCurrentRole('guard');
-    try {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
   };
 
   const handleDevSelectRole = (role: RoleType) => {
@@ -942,23 +518,33 @@ export default function App() {
     if (role === 'guard') {
       const guardRec = directory.find((d) => d.zone === 'GUARD');
       setSession({
+        uid: guardRec?.uid || 'dev_guard_uid',
         name: guardRec?.name || 'Ramesh Singh',
         phone: guardRec?.phone || '9000000001',
-        email: '',
+        email: guardRec?.email || 'ramesh.guard@spmniwas.in',
         role: 'guard',
+        availableRoles: ['guard'],
         allowedUnits: [],
       });
     } else if (role === 'host') {
       const firstHost = directory.find((d) => d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL');
+      const hostEmail = (firstHost?.email || 'rahul.sharma@spmniwas.in').toLowerCase();
       const hostPhone = firstHost?.phone || '9876543210';
       const hostUnits = directory
-        .filter((d) => d.phone === hostPhone && (d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL'))
+        .filter(
+          (d) =>
+            (d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL') &&
+            ((hostEmail && (d.email || '').toLowerCase() === hostEmail) ||
+              (hostPhone && normalizeIndianMobile(d.phone) === normalizeIndianMobile(hostPhone)))
+        )
         .map(formatDirectoryLabel);
       setSession({
+        uid: firstHost?.uid || 'dev_host_uid',
         name: firstHost?.name || 'Rahul Sharma',
         phone: hostPhone,
-        email: '',
+        email: hostEmail,
         role: 'host',
+        availableRoles: ['host'],
         allowedUnits:
           hostUnits.length > 0
             ? hostUnits
@@ -966,36 +552,51 @@ export default function App() {
       });
     } else if (role === 'admin') {
       const adminRec = directory.find((d) => d.zone === 'ADMIN' && Boolean(d.email));
+      const adminEmail = (adminRec?.email || 'admin@spmniwas.in').toLowerCase();
+      const hostUnits = directory
+        .filter(
+          (d) =>
+            (d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL') &&
+            (d.email || '').toLowerCase() === adminEmail
+        )
+        .map(formatDirectoryLabel);
       setSession({
+        uid: adminRec?.uid || 'dev_admin_uid',
         name: adminRec?.name || 'SPM NIWAS Admin',
-        phone: '',
-        email: adminRec?.email || 'admin@spmniwas.in',
+        phone: adminRec?.phone || '',
+        email: adminEmail,
         role: 'admin',
-        allowedUnits: [],
+        availableRoles: hostUnits.length > 0 ? ['admin', 'host'] : ['admin'],
+        allowedUnits: hostUnits,
       });
     } else {
+      const hostUnits = directory
+        .filter(
+          (d) =>
+            (d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL') &&
+            (d.email || '').toLowerCase() === SUPERADMIN_EMAIL
+        )
+        .map(formatDirectoryLabel);
       setSession({
+        uid: 'dev_superadmin_uid',
         name: 'Director SPM NIWAS',
-        phone: SUPERADMIN_EMAIL,
+        phone: '',
         email: SUPERADMIN_EMAIL,
         role: 'superadmin',
-        allowedUnits: [],
+        availableRoles: hostUnits.length > 0 ? ['superadmin', 'host'] : ['superadmin'],
+        allowedUnits: hostUnits,
       });
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setDevPreviewOverride(false);
     setSession(null);
+    setAuthError(null);
     stopDoorbellLoop();
     knownPendingIdsRef.current = null;
-    try {
-      localStorage.removeItem(SESSION_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
     if (firebaseUser) {
-      void signOutFirebase();
+      await signOutFirebase().catch(() => {});
     }
     showToast('Signed out.');
   };
@@ -1019,13 +620,12 @@ export default function App() {
     showToast('Gate Bell & Lock-Screen Alerts enabled!');
   };
 
-  const handleShareCredentials = useCallback(
-    (name: string, phone: string, pin: string) => {
-      const cleanPhone = normalizeIndianMobile(phone);
-      const formattedPhone = displayIndianMobile(cleanPhone);
+  const handleShareInvite = useCallback(
+    (name: string, email: string, phone?: string, unit?: string) => {
       const appUrl = window.location.href.split('?')[0];
-      const msg = `Namaste ${name}! Your Swagat portal for *SPM NIWAS* is active.\n\nLink: ${appUrl}\nMobile: ${formattedPhone}\nTemp PIN: *${pin}*\n\n(You will be prompted to set your own private PIN on first login.)`;
-      setSharePayload({ name, phone: cleanPhone, pin, message: msg });
+      const unitLine = unit ? `\nAssigned: ${unit}` : '';
+      const msg = `Namaste ${name}! Your Swagat access for *SPM NIWAS* is active.\n\nLink: ${appUrl}\nGoogle ID: ${email}${unitLine}\n\nOpen the link and tap *Continue with Google* using ${email}.`;
+      setSharePayload({ name, email, phone, message: msg });
     },
     []
   );
@@ -1054,17 +654,6 @@ export default function App() {
     }
   };
 
-  const saveUpdatePinByPhone = async (
-    phone: string,
-    pin: string,
-    extra: { pinMustChange?: boolean; pinResetRequested?: boolean } = {}
-  ) =>
-    isCloudMode
-      ? fsUpdateUserPinByPhone(phone, pin, extra, {
-          isAdmin: session?.role === 'admin' || session?.role === 'superadmin',
-        })
-      : updateUserPinByPhoneApi(phone, pin, extra);
-
   const saveDeleteDirectoryEntry = async (id: string) => {
     if (isCloudMode) {
       await fsDeleteDirectoryEntry(id);
@@ -1073,11 +662,15 @@ export default function App() {
     }
   };
 
-  const saveDeleteDirectoryByPhone = async (phone: string, zone?: string) => {
+  const saveDeleteDirectoryByUser = async (opts: {
+    email?: string;
+    phone?: string;
+    id?: string;
+  }) => {
     if (isCloudMode) {
-      await fsDeleteDirectoryByPhone(phone, zone);
+      await fsDeleteDirectoryByUser(opts);
     } else {
-      await deleteDirectoryByPhoneApi(phone, zone);
+      await deleteDirectoryByUserApi(opts);
     }
   };
 
@@ -1113,127 +706,29 @@ export default function App() {
     }
   };
 
-  const handleResetUserPin = async (entry: DirectoryEntry) => {
-    if (entry.zone === 'SUPERADMIN') return;
-    const newTempPin = String(Math.floor(1000 + Math.random() * 9000));
-    await saveUpdatePinByPhone(entry.phone, newTempPin, {
-      pinMustChange: true,
-      pinResetRequested: false,
-    });
-    handleShareCredentials(entry.name, entry.phone, newTempPin);
-  };
-
-  const handleSelfPinChange = async (oldPin: string, newPin: string) => {
-    if (!session || session.role === 'superadmin' || session.role === 'admin') return;
-    const validOld = directory.some(
-      (d) =>
-        d.zone !== 'SUPERADMIN' &&
-        d.zone !== 'ADMIN' &&
-        normalizeIndianMobile(d.phone) === normalizeIndianMobile(session.phone) &&
-        d.pin === oldPin
-    );
-    if (!validOld) {
-      showToast('Current PIN is incorrect.');
-      return;
-    }
-    if (newPin.length !== 4) {
-      showToast('Enter a 4-digit new PIN.');
-      return;
-    }
-    await saveUpdatePinByPhone(session.phone, newPin, {
-      pinMustChange: false,
-      pinResetRequested: false,
-    });
-    setSettingsOpen(false);
-    showToast('Your personal PIN has been updated!');
-  };
-
-  const handleForcedPinSetup = async (p1: string, p2: string): Promise<boolean> => {
-    if (!session || session.role === 'superadmin' || session.role === 'admin') return false;
-    if (p1.length !== 4 || p1 !== p2) {
-      showToast('Both PIN fields must match (4 digits).');
-      return false;
-    }
-    try {
-      await saveUpdatePinByPhone(session.phone, p1, {
-        pinMustChange: false,
-        pinResetRequested: false,
-      });
-      const cleanSessionPhone = normalizeIndianMobile(session.phone);
-      setDirectory((prev) =>
-        prev.map((d) =>
-          d.zone !== 'SUPERADMIN' &&
-          d.zone !== 'ADMIN' &&
-          normalizeIndianMobile(d.phone) === cleanSessionPhone
-            ? { ...d, pin: p1, pinMustChange: false, pinResetRequested: false }
-            : d
-        )
-      );
-      setForcePinOpen(false);
-      showToast('Personal PIN saved!');
-      return true;
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Could not save PIN. Please check connection and retry.';
-      showToast(msg);
-      throw new Error(msg);
-    }
-  };
-
-  const handleForgotPinSubmit = async (phone: string) => {
-    if (!phone || phone.length !== 10) {
-      showToast('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9.');
-      return;
-    }
-    try {
-      if (firebaseUser) {
-        await fsSubmitPinResetRequest(firebaseUser, phone);
-        setForgotPinOpen(false);
-        showToast('PIN reset request sent to SPM NIWAS Admin!');
-        return;
-      }
-      const inLocalDir = directory.some(
-        (d) =>
-          d.zone !== 'SUPERADMIN' &&
-          d.zone !== 'ADMIN' &&
-          normalizeIndianMobile(d.phone) === phone
-      );
-      if (inLocalDir) {
-        await requestPinResetApi(phone);
-        setForgotPinOpen(false);
-        showToast('PIN reset request sent to SPM NIWAS Admin!');
-        return;
-      }
-      setForgotPinOpen(false);
-      setAuthError(null);
-      setMobilePinAuthModal({
-        open: true,
-        mode: 'forgot',
-        phone,
-        pin: '',
-      });
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Mobile not found.');
-    }
-  };
-
-  const handleTagHostToHousingUnit = async (phone: string, unit: string) => {
-    if (!phone || !unit) return;
+  const handleTagHostToHousingUnit = async (hostEmail: string, unit: string) => {
+    const cleanEmail = hostEmail.trim().toLowerCase();
+    if (!cleanEmail || !unit) return;
     const hostRec =
-      directory.find((d) => d.phone === phone && d.zone === 'OFFICE') ||
-      directory.find((d) => d.phone === phone && d.zone === 'RESIDENTIAL');
-    if (!hostRec) return;
+      directory.find(
+        (d) => (d.email || '').trim().toLowerCase() === cleanEmail && d.zone === 'OFFICE'
+      ) ||
+      directory.find(
+        (d) => (d.email || '').trim().toLowerCase() === cleanEmail && d.zone === 'RESIDENTIAL'
+      );
+    if (!hostRec) {
+      showToast('Select a valid host with a Google ID.');
+      return;
+    }
     await saveCreateDirectoryEntries([
       {
         zone: 'RESIDENTIAL',
         unit,
         name: hostRec.name,
+        email: cleanEmail,
         phone: hostRec.phone,
-        email: hostRec.email,
-        uid: hostRec.uid,
-        pin: hostRec.pin,
-        pinMustChange: hostRec.pinMustChange || false,
-        pinResetRequested: false,
+        ...(hostRec.uid ? { uid: hostRec.uid } : {}),
+        isPrimaryHost: true,
       },
     ]);
     showToast(`Tagged ${hostRec.name} to ${unit}`);
@@ -1270,10 +765,11 @@ export default function App() {
         ) : !session ? (
           <LoginView
             logoDataUrl={logoDataUrl}
-            attemptHint={attemptHint}
-            onPinLogin={handlePinLogin}
-            onOpenForgotPin={() => setForgotPinOpen(true)}
-            onOpenAdminLogin={() => setAdminLoginOpen(true)}
+            googleLoading={googleLoading}
+            firebaseEmail={firebaseUser?.email || null}
+            authError={authError}
+            onGoogleLogin={handleGoogleLogin}
+            onSwitchGoogleAccount={handleSwitchGoogleAccount}
           />
         ) : (
           <main className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-4 pb-20">
@@ -1356,19 +852,18 @@ export default function App() {
                       showToast(st === 'APPROVED' ? 'Entry Approved!' : 'Entry Denied.');
                     }}
                     onAddFamilyMember={async (entry) => {
-                      const primaryRec = firebaseUser
-                        ? directory.find(
-                            (d) =>
-                              d.zone === 'RESIDENTIAL' &&
-                              !d.isFamilyMember &&
-                              d.uid === firebaseUser.uid &&
-                              d.unit.toLowerCase() === entry.unit.toLowerCase()
-                          )
-                        : undefined;
+                      const primaryRec = directory.find(
+                        (d) =>
+                          d.zone === 'RESIDENTIAL' &&
+                          !d.isFamilyMember &&
+                          isSameDirectoryUser(d, session) &&
+                          d.unit.toLowerCase() === entry.unit.toLowerCase()
+                      );
+                      const ownerUid = firebaseUser?.uid || session.uid;
                       await saveCreateDirectoryEntries([
                         {
                           ...entry,
-                          ...(firebaseUser ? { primaryHostUid: firebaseUser.uid } : {}),
+                          ...(ownerUid ? { primaryHostUid: ownerUid } : {}),
                           ...(primaryRec ? { primaryHostDirectoryId: primaryRec.id } : {}),
                         },
                       ]);
@@ -1377,8 +872,7 @@ export default function App() {
                       await saveDeleteDirectoryEntry(id);
                       showToast('Family member removed.');
                     }}
-                    onShareCredentials={handleShareCredentials}
-                    onResetUserPin={handleResetUserPin}
+                    onShareInvite={handleShareInvite}
                     onRequestConfirm={setConfirmConfig}
                     onShowToast={showToast}
                   />
@@ -1391,7 +885,6 @@ export default function App() {
                 visitors={visitors}
                 directory={directory}
                 housingUnits={housingUnits}
-                pinResetPhoneHashes={pinResetPhoneHashes}
                 onAddDirectoryEntries={async (entries) => {
                   const resUnits = entries
                     .filter((e) => e.zone === 'RESIDENTIAL' && e.unit.trim())
@@ -1400,22 +893,26 @@ export default function App() {
                   if (resUnits) await saveAddHousingUnits(resUnits);
                   await saveCreateDirectoryEntries(entries);
                 }}
+                onUpdateDirectoryEntries={async (updates) => {
+                  for (const item of updates) {
+                    await saveUpdateDirectoryEntry(item.id, item.patch);
+                  }
+                }}
                 onAddHousingUnits={saveAddHousingUnits}
                 onDeleteHousingUnit={async (unit) => {
                   await saveDeleteHousingUnit(unit);
                   showToast(`Removed ${unit} from Housing Units.`);
                 }}
                 onTagHostToHousingUnit={handleTagHostToHousingUnit}
-                onResetUserPin={handleResetUserPin}
                 onDeleteDirectoryEntry={async (id) => {
                   await saveDeleteDirectoryEntry(id);
                   showToast('Directory entry removed.');
                 }}
-                onDeleteEmployeeByPhone={async (phone) => {
-                  await saveDeleteDirectoryByPhone(phone);
+                onDeleteUser={async (opts) => {
+                  await saveDeleteDirectoryByUser(opts);
                   showToast('User deleted from directory.');
                 }}
-                onShareCredentials={handleShareCredentials}
+                onShareInvite={handleShareInvite}
                 onRequestConfirm={setConfirmConfig}
                 onShowToast={showToast}
               />
@@ -1444,7 +941,6 @@ export default function App() {
             )}
           </main>
         )}
-
       </div>
 
       {/* Global Toast Notification Banner (always above modals) */}
@@ -1465,45 +961,6 @@ export default function App() {
         open={settingsOpen}
         session={session}
         onClose={() => setSettingsOpen(false)}
-        onSelfPinChange={handleSelfPinChange}
-      />
-
-      <ForcePinModal
-        open={forcePinOpen}
-        onSubmit={handleForcedPinSetup}
-        onLogout={() => {
-          setForcePinOpen(false);
-          handleLogout();
-        }}
-      />
-
-      <ForgotPinModal
-        open={forgotPinOpen}
-        onClose={() => setForgotPinOpen(false)}
-        onSubmit={handleForgotPinSubmit}
-      />
-
-      <AdminLoginModal
-        open={adminLoginOpen}
-        googleLoading={googleLoading}
-        firebaseEmail={firebaseUser?.email || null}
-        authError={authError}
-        onGoogleLogin={handleGoogleLogin}
-        onSwitchGoogleAccount={handleSwitchGoogleAccount}
-        onClose={() => setAdminLoginOpen(false)}
-      />
-
-      <MobilePinGoogleModal
-        open={mobilePinAuthModal.open}
-        mode={mobilePinAuthModal.mode}
-        phone={mobilePinAuthModal.phone}
-        googleLoading={googleLoading}
-        authError={authError}
-        onGoogleLogin={handleMobilePinGoogleLogin}
-        onClose={() => {
-          pendingPinAuthRef.current = null;
-          setMobilePinAuthModal({ open: false, mode: 'login', phone: '', pin: '' });
-        }}
       />
 
       <ConfirmActionModal config={confirmConfig} onClose={() => setConfirmConfig(null)} />
@@ -1515,14 +972,14 @@ export default function App() {
         onRetry={() => refreshGuardLocation(true)}
       />
 
-      <ShareCredentialsModal
+      <ShareInviteModal
         payload={sharePayload}
         onClose={() => setSharePayload(null)}
         onCopy={async () => {
           if (!sharePayload) return;
           try {
             await navigator.clipboard.writeText(sharePayload.message);
-            showToast('Credentials copied to clipboard!');
+            showToast('Invite copied to clipboard!');
           } catch {
             showToast('Could not copy automatically.');
           }

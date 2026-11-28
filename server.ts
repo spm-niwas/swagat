@@ -21,9 +21,6 @@ interface DirectoryEntry {
   name: string;
   email?: string;
   phone: string;
-  pin: string;
-  pinMustChange: boolean;
-  pinResetRequested: boolean;
   isFamilyMember?: boolean;
   isPrimaryHost?: boolean;
 }
@@ -36,6 +33,7 @@ interface VisitorRecord {
   zone: 'OFFICE' | 'RESIDENTIAL';
   destination: string;
   hostPhone?: string;
+  hostEmails?: string[];
   vehicleNumber: string;
   passCode: string;
   status: 'PENDING' | 'PRE_APPROVED' | 'APPROVED' | 'DENIED' | 'CHECKED_OUT';
@@ -74,15 +72,15 @@ function createSeedDatabase(): DatabaseSchema {
   const now = Date.now();
   return {
     directory: [
-      { id: 'dir_guard_1', zone: 'GUARD', unit: 'Main Gate', name: 'Ramesh Singh', phone: '9000000001', pin: '1111', pinMustChange: false, pinResetRequested: false },
-      { id: 'dir_1', zone: 'OFFICE', unit: 'IT Dept (Floor 2)', name: 'Rahul Sharma', phone: '9876543210', pin: '2222', pinMustChange: false, pinResetRequested: false },
-      { id: 'dir_5', zone: 'RESIDENTIAL', unit: 'Flat A-402', name: 'Rahul Sharma', phone: '9876543210', pin: '2222', pinMustChange: false, pinResetRequested: false },
-      { id: 'dir_2', zone: 'OFFICE', unit: 'HR & Admin (Floor 1)', name: 'Priya Nair', phone: '9822233344', pin: '4444', pinMustChange: false, pinResetRequested: false },
-      { id: 'dir_3', zone: 'OFFICE', unit: 'Finance Wing (Floor 3)', name: 'Amitabh Roy', phone: '9833344455', pin: '5555', pinMustChange: false, pinResetRequested: false },
-      { id: 'dir_4', zone: 'OFFICE', unit: 'Executive Lounge', name: 'Reception', phone: '9844455566', pin: '6666', pinMustChange: false, pinResetRequested: false },
-      { id: 'dir_6', zone: 'RESIDENTIAL', unit: 'Flat B-105', name: 'Dr. Anita Sen', phone: '9811122233', pin: '3333', pinMustChange: false, pinResetRequested: false },
-      { id: 'dir_7', zone: 'RESIDENTIAL', unit: 'Flat A-201', name: 'K. Subramanian', phone: '9855566677', pin: '7777', pinMustChange: false, pinResetRequested: false },
-      { id: 'dir_8', zone: 'RESIDENTIAL', unit: 'Flat B-304', name: 'Neha Kapoor', phone: '9866677788', pin: '8888', pinMustChange: false, pinResetRequested: false },
+      { id: 'dir_guard_1', zone: 'GUARD', unit: 'Main Gate', name: 'Ramesh Singh', email: 'ramesh.guard@spmniwas.in', phone: '9000000001' },
+      { id: 'dir_1', zone: 'OFFICE', unit: 'IT Dept (Floor 2)', name: 'Rahul Sharma', email: 'rahul.sharma@spmniwas.in', phone: '9876543210' },
+      { id: 'dir_5', zone: 'RESIDENTIAL', unit: 'Flat A-402', name: 'Rahul Sharma', email: 'rahul.sharma@spmniwas.in', phone: '9876543210', isPrimaryHost: true },
+      { id: 'dir_2', zone: 'OFFICE', unit: 'HR & Admin (Floor 1)', name: 'Priya Nair', email: 'priya.nair@spmniwas.in', phone: '9822233344' },
+      { id: 'dir_3', zone: 'OFFICE', unit: 'Finance Wing (Floor 3)', name: 'Amitabh Roy', email: 'amitabh.roy@spmniwas.in', phone: '9833344455' },
+      { id: 'dir_4', zone: 'OFFICE', unit: 'Executive Lounge', name: 'Reception', email: 'reception@spmniwas.in', phone: '9844455566' },
+      { id: 'dir_6', zone: 'RESIDENTIAL', unit: 'Flat B-105', name: 'Dr. Anita Sen', email: 'anita.sen@spmniwas.in', phone: '9811122233', isPrimaryHost: true },
+      { id: 'dir_7', zone: 'RESIDENTIAL', unit: 'Flat A-201', name: 'K. Subramanian', email: 'k.subramanian@spmniwas.in', phone: '9855566677', isPrimaryHost: true },
+      { id: 'dir_8', zone: 'RESIDENTIAL', unit: 'Flat B-304', name: 'Neha Kapoor', email: 'neha.kapoor@spmniwas.in', phone: '9866677788', isPrimaryHost: true },
     ],
     visitors: [
       {
@@ -268,6 +266,7 @@ async function startServer() {
       zone: body.zone === 'RESIDENTIAL' ? 'RESIDENTIAL' : 'OFFICE',
       destination: String(body.destination).trim(),
       hostPhone: body.hostPhone ? String(body.hostPhone) : '',
+      hostEmails: Array.isArray(body.hostEmails) ? body.hostEmails.map(String) : undefined,
       vehicleNumber: String(body.vehicleNumber || '').trim().toUpperCase(),
       passCode: String(body.passCode || Math.floor(1000 + Math.random() * 9000)),
       status: body.status || 'PENDING',
@@ -303,17 +302,14 @@ async function startServer() {
       if (!item || item.zone === 'SUPERADMIN' || !item.name || !item.zone) continue;
       const isAdminEntry = item.zone === 'ADMIN';
       if (isAdminEntry && !item.email) continue;
-      if (!isAdminEntry && !item.phone) continue;
+      if (!isAdminEntry && !item.email && !item.phone) continue;
       const entry: DirectoryEntry = {
         id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         zone: item.zone,
         unit: String(item.unit || '').trim(),
         name: String(item.name).trim(),
         email: item.email ? String(item.email).trim().toLowerCase() : undefined,
-        phone: isAdminEntry ? '' : normalizePhone(String(item.phone)) || String(item.phone),
-        pin: isAdminEntry ? '' : String(item.pin || Math.floor(1000 + Math.random() * 9000)),
-        pinMustChange: isAdminEntry ? false : Boolean(item.pinMustChange),
-        pinResetRequested: isAdminEntry ? false : Boolean(item.pinResetRequested),
+        phone: isAdminEntry ? '' : normalizePhone(String(item.phone || '')) || String(item.phone || ''),
         isFamilyMember: Boolean(item.isFamilyMember),
         isPrimaryHost: Boolean(item.isPrimaryHost),
       };
@@ -336,66 +332,27 @@ async function startServer() {
     dbState.directory[idx] = {
       ...dbState.directory[idx],
       ...patch,
-      phone: patch.phone ? normalizePhone(patch.phone) || patch.phone : dbState.directory[idx].phone,
+      email: patch.email !== undefined ? String(patch.email).trim().toLowerCase() : dbState.directory[idx].email,
+      phone: patch.phone !== undefined ? normalizePhone(patch.phone) || patch.phone : dbState.directory[idx].phone,
     };
     persistAndBroadcast();
     res.json(dbState.directory[idx]);
   });
 
-  app.post('/api/directory/pin-update', (req: Request, res: Response) => {
-    const { phone, pin, pinMustChange, pinResetRequested } = req.body as {
-      phone: string;
-      pin: string;
-      pinMustChange?: boolean;
-      pinResetRequested?: boolean;
-    };
-    const cleanPhone = normalizePhone(phone);
-    if (!cleanPhone) {
-      res.status(400).json({ error: 'Valid mobile number required.' });
-      return;
-    }
-    let updated = 0;
-    dbState.directory = dbState.directory.map((d) => {
-      if (d.zone === 'SUPERADMIN' || d.zone === 'ADMIN') return d;
-      if (normalizePhone(d.phone) === cleanPhone) {
-        updated++;
-        return {
-          ...d,
-          pin,
-          ...(pinMustChange !== undefined ? { pinMustChange } : {}),
-          ...(pinResetRequested !== undefined ? { pinResetRequested } : {}),
-        };
-      }
-      return d;
+  app.delete('/api/directory/by-user', (req: Request, res: Response) => {
+    const cleanEmail = String(req.query.email || '').trim().toLowerCase();
+    const cleanPhone = normalizePhone(String(req.query.phone || ''));
+    const targetId = String(req.query.id || '').trim();
+    dbState.directory = dbState.directory.filter((d) => {
+      if (d.zone === 'SUPERADMIN' || d.zone === 'ADMIN') return true;
+      const docEmail = (d.email || '').trim().toLowerCase();
+      const docPhone = normalizePhone(d.phone);
+      const matched =
+        (cleanEmail && docEmail === cleanEmail) ||
+        (!cleanEmail && cleanPhone && docPhone === cleanPhone) ||
+        (targetId && d.id === targetId);
+      return !matched;
     });
-    if (updated === 0) {
-      res.status(404).json({ error: 'User not found.' });
-      return;
-    }
-    persistAndBroadcast();
-    res.json({ updated });
-  });
-
-  app.post('/api/directory/pin-reset-request', (req: Request, res: Response) => {
-    const { phone } = req.body as { phone: string };
-    const cleanPhone = normalizePhone(phone);
-    if (!cleanPhone) {
-      res.status(400).json({ error: 'Valid mobile number required.' });
-      return;
-    }
-    let found = false;
-    dbState.directory = dbState.directory.map((d) => {
-      if (d.zone === 'SUPERADMIN' || d.zone === 'ADMIN') return d;
-      if (normalizePhone(d.phone) === cleanPhone) {
-        found = true;
-        return { ...d, pinResetRequested: true };
-      }
-      return d;
-    });
-    if (!found) {
-      res.status(404).json({ error: 'Mobile number not found in SPM NIWAS directory.' });
-      return;
-    }
     persistAndBroadcast();
     res.json({ ok: true });
   });
@@ -412,19 +369,6 @@ async function startServer() {
       return;
     }
     dbState.directory = dbState.directory.filter((d) => d.id !== id);
-    persistAndBroadcast();
-    res.json({ ok: true });
-  });
-
-  app.delete('/api/directory/by-phone/:phone', (req: Request, res: Response) => {
-    const cleanPhone = normalizePhone(String(req.params.phone));
-    const zoneFilter = req.query.zone ? String(req.query.zone) : null;
-    dbState.directory = dbState.directory.filter((d) => {
-      if (normalizePhone(d.phone) !== cleanPhone) return true;
-      if (d.zone === 'SUPERADMIN' || d.zone === 'ADMIN') return true;
-      if (zoneFilter && d.zone !== zoneFilter) return true;
-      return false;
-    });
     persistAndBroadcast();
     res.json({ ok: true });
   });

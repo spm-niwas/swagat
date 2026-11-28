@@ -14,13 +14,11 @@ export interface DirectoryEntry {
   email?: string;
   uid?: string;
   phone: string;
-  pin: string;
-  claimHash?: string;
-  phoneHash?: string;
+  pin?: string;
   primaryHostUid?: string;
   primaryHostDirectoryId?: string;
-  pinMustChange: boolean;
-  pinResetRequested: boolean;
+  pinMustChange?: boolean;
+  pinResetRequested?: boolean;
   isFamilyMember?: boolean;
   isPrimaryHost?: boolean;
 }
@@ -35,6 +33,7 @@ export interface VisitorRecord {
   hostPhone?: string;
   hostUid?: string;
   hostUids?: string[];
+  hostEmails?: string[];
   createdByUid?: string;
   vehicleNumber: string;
   passCode: string;
@@ -55,10 +54,12 @@ export interface BrandingConfig {
 }
 
 export interface UserSession {
+  uid?: string;
   name: string;
   phone: string;
   email: string;
   role: RoleType;
+  availableRoles?: RoleType[];
   allowedUnits: string[];
   loggedInAt?: number;
   expiresAt?: number;
@@ -76,7 +77,6 @@ export interface AppStatePayload {
   housingUnits: string[];
   geofence: GeofenceConfig;
   branding: BrandingConfig;
-  pinResetPhoneHashes?: string[];
 }
 
 export interface ConfirmDialogConfig {

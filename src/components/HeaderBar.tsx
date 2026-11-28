@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, LogOut, Settings } from 'lucide-react';
+import { ArrowLeft, LogOut, Settings, Smartphone } from 'lucide-react';
 import type { DirectoryEntry, RoleType, UserSession } from '../types/swagat';
-import { extractUnitName } from '../utils/formatters';
+import { extractUnitName, isSameDirectoryUser } from '../utils/formatters';
 
 interface HeaderBarProps {
   session: UserSession | null;
@@ -37,13 +37,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   const getCategoryDetails = () => {
     if (!session) return { category: 'Guest', unitText: '' };
-    if (session.role === 'superadmin') return { category: 'Super Admin', unitText: 'Director Office' };
-    if (session.role === 'admin') return { category: 'Campus Admin', unitText: 'Management Office' };
-    if (session.role === 'guard') {
-      const guardRec = directory.find((d) => d.phone === session.phone && d.zone === 'GUARD');
+    if (currentRole === 'superadmin') return { category: 'Super Admin', unitText: 'Director Office' };
+    if (currentRole === 'admin') return { category: 'Campus Admin', unitText: 'Management Office' };
+    const userRecs = directory.filter((d) => isSameDirectoryUser(d, session));
+    if (currentRole === 'guard') {
+      const guardRec = userRecs.find((d) => d.zone === 'GUARD');
       return { category: 'Security Guard', unitText: guardRec?.unit || 'Main Gate' };
     }
-    const userRecs = directory.filter((d) => d.phone === session.phone);
     const hasOffice = userRecs.some((r) => r.zone === 'OFFICE');
     const hasRes = userRecs.some((r) => r.zone === 'RESIDENTIAL');
     const isFamily = userRecs.some((r) => r.isFamilyMember === true);
@@ -57,8 +57,16 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
   const details = getCategoryDetails();
   const isDirector = session?.role === 'superadmin';
-  const isAdminInOtherView = session?.role === 'admin' && currentRole !== 'admin';
-  const showBackButton = (isDirector && currentRole !== 'superadmin') || isAdminInOtherView;
+  const isAdminUser = session?.role === 'admin' || session?.role === 'superadmin';
+  const showBackToAdmin = isAdminUser && currentRole !== session?.role;
+  const canSwitchToHostFromAdmin =
+    isAdminUser &&
+    (currentRole === 'admin' || currentRole === 'superadmin') &&
+    Boolean(session?.availableRoles?.includes('host'));
+  const canSwitchGuardHost =
+    !isAdminUser &&
+    Boolean(session?.availableRoles?.includes('guard')) &&
+    Boolean(session?.availableRoles?.includes('host'));
 
   return (
     <header className="bg-slate-900 text-white px-4 py-3 shrink-0 z-30 shadow-md relative">
@@ -80,7 +88,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 relative" ref={menuRef}>
-          {showBackButton && (
+          {showBackToAdmin && (
             <button
               type="button"
               onClick={() => onSwitchRole(isDirector ? 'superadmin' : 'admin')}
@@ -88,6 +96,28 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{isDirector ? 'Super Admin' : 'Admin'}</span>
+            </button>
+          )}
+
+          {canSwitchToHostFromAdmin && (
+            <button
+              type="button"
+              onClick={() => onSwitchRole('host')}
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/30 text-xs font-bold transition whitespace-nowrap"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>My Host</span>
+            </button>
+          )}
+
+          {canSwitchGuardHost && (
+            <button
+              type="button"
+              onClick={() => onSwitchRole(currentRole === 'guard' ? 'host' : 'guard')}
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-100 border border-indigo-400/30 text-xs font-bold transition whitespace-nowrap"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>{currentRole === 'guard' ? 'My Host' : 'Gate'}</span>
             </button>
           )}
 
@@ -107,6 +137,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <div className="space-y-1 border-b border-slate-100 pb-3">
                 <p className="text-sm font-bold text-slate-900 break-words">{session.name}</p>
                 <p className="text-xs font-semibold text-indigo-700">{details.category}</p>
+                {session.email && (
+                  <p className="text-[11px] text-slate-500 break-all">{session.email}</p>
+                )}
                 {details.unitText && (
                   <p className="text-xs text-slate-500 break-words">Unit: {details.unitText}</p>
                 )}

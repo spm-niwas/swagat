@@ -170,6 +170,13 @@ export const GuardView: React.FC<GuardViewProps> = ({
       const hostUids = Array.from(
         new Set(matchedEntries.map((d) => d.uid).filter((u): u is string => Boolean(u)))
       );
+      const hostEmails = Array.from(
+        new Set(
+          matchedEntries
+            .map((d) => (d.email || '').trim().toLowerCase())
+            .filter(Boolean)
+        )
+      );
 
       const now = Date.now();
       await onCreateVisitor({
@@ -181,6 +188,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
         hostPhone: exactMatch?.phone || '',
         hostUid: exactMatch?.uid || hostUids[0] || '',
         hostUids,
+        hostEmails,
         vehicleNumber: visitorVehicle.trim().toUpperCase(),
         passCode: String(Math.floor(1000 + Math.random() * 9000)),
         status: 'PENDING',

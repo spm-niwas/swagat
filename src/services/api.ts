@@ -78,33 +78,22 @@ export function updateDirectoryEntryApi(
   });
 }
 
-export function updateUserPinByPhoneApi(
-  phone: string,
-  pin: string,
-  extra: { pinMustChange?: boolean; pinResetRequested?: boolean } = {}
-): Promise<{ updated: number }> {
-  return requestJson<{ updated: number }>('/api/directory/pin-update', {
-    method: 'POST',
-    body: JSON.stringify({ phone, pin, ...extra }),
-  });
-}
-
-export function requestPinResetApi(phone: string): Promise<{ ok: boolean }> {
-  return requestJson<{ ok: boolean }>('/api/directory/pin-reset-request', {
-    method: 'POST',
-    body: JSON.stringify({ phone }),
-  });
-}
-
 export function deleteDirectoryEntryApi(id: string): Promise<{ ok: boolean }> {
   return requestJson<{ ok: boolean }>(`/api/directory/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
 }
 
-export function deleteDirectoryByPhoneApi(phone: string, zone?: string): Promise<{ ok: boolean }> {
-  const qs = zone ? `?zone=${encodeURIComponent(zone)}` : '';
-  return requestJson<{ ok: boolean }>(`/api/directory/by-phone/${encodeURIComponent(phone)}${qs}`, {
+export function deleteDirectoryByUserApi(opts: {
+  email?: string;
+  phone?: string;
+  id?: string;
+}): Promise<{ ok: boolean }> {
+  const params = new URLSearchParams();
+  if (opts.email) params.set('email', opts.email);
+  if (opts.phone) params.set('phone', opts.phone);
+  if (opts.id) params.set('id', opts.id);
+  return requestJson<{ ok: boolean }>(`/api/directory/by-user?${params.toString()}`, {
     method: 'DELETE',
   });
 }

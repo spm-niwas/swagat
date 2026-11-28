@@ -33,12 +33,14 @@ import {
   formatTime,
   formatTitleCaseValue,
   isPrimaryHostOfFlat,
+  isSameDirectoryUser,
   isSameUnit,
   isValidIndianMobile,
   normalizeIndianMobile,
   playGateDoorbellChime,
   resolveHostDestinationForCategory,
   unlockSharedAudioContext,
+  validateGoogleEmail,
 } from '../utils/formatters';
 import { draftAiInviteApi } from '../services/api';
 import {
@@ -63,8 +65,7 @@ interface HostViewProps {
   onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
   onAddFamilyMember: (entry: Omit<DirectoryEntry, 'id'>) => Promise<void>;
   onDeleteDirectoryEntry: (id: string) => Promise<void>;
-  onShareCredentials: (name: string, phone: string, pin: string) => void;
-  onResetUserPin: (entry: DirectoryEntry) => Promise<void>;
+  onShareInvite: (name: string, email: string, phone?: string, unit?: string) => void;
   onRequestConfirm: (cfg: ConfirmDialogConfig) => void;
   onShowToast: (msg: string) => void;
 }
@@ -81,8 +82,7 @@ export const HostView: React.FC<HostViewProps> = ({
   onUpdateVisitorStatus,
   onAddFamilyMember,
   onDeleteDirectoryEntry,
-  onShareCredentials,
-  onResetUserPin,
+  onShareInvite,
   onRequestConfirm,
   onShowToast,
 }) => {
@@ -113,10 +113,11 @@ export const HostView: React.FC<HostViewProps> = ({
   } | null>(null);
   const [loadingHistoryPassId, setLoadingHistoryPassId] = useState<string | null>(null);
 
-  // Family form state
+  // Family form state (Google ID + optional Mobile)
   const [familyName, setFamilyName] = useState('');
+  const [familyEmail, setFamilyEmail] = useState('');
+  const [familyEmailError, setFamilyEmailError] = useState('');
   const [familyPhone, setFamilyPhone] = useState('');
-  const [familyPin, setFamilyPin] = useState('');
 
   // WakeLock effect
   useEffect(() => {
@@ -195,9 +196,7 @@ export const HostView: React.FC<HostViewProps> = ({
 
   const viewerIsPrimary = (() => {
     if (!activeResidentialUnit || !session) return false;
-    const me = flatMembers.find(
-      (m) => normalizeIndianMobile(m.phone) === normalizeIndianMobile(session.phone)
-    );
+    const me = flatMembers.find((m) => isSameDirectoryUser(m, session));
     return isPrimaryHostOfFlat(me, flatMembers, directory);
   })();
 
@@ -227,12 +226,20 @@ export const HostView: React.FC<HostViewProps> = ({
     const now = Date.now();
     const timeLabel = formatTime(now);
 
+    const matchedMembers = directory.filter(
+      (d) => d.zone === zone && isSameUnit(d.unit, destination)
+    );
     const hostUids = Array.from(
-      new Set(
-        directory
-          .filter((d) => d.zone === zone && isSameUnit(d.unit, destination) && Boolean(d.uid))
-          .map((d) => d.uid as string)
-      )
+      new Set([
+        ...matchedMembers.map((d) => d.uid).filter((u): u is string => Boolean(u)),
+        ...(session?.uid ? [session.uid] : []),
+      ])
+    );
+    const hostEmails = Array.from(
+      new Set([
+        ...matchedMembers.map((d) => (d.email || '').trim().toLowerCase()).filter(Boolean),
+        ...(session?.email ? [session.email.trim().toLowerCase()] : []),
+      ])
     );
 
     await onCreateVisitor({
@@ -242,7 +249,9 @@ export const HostView: React.FC<HostViewProps> = ({
       zone,
       destination,
       hostPhone: session?.phone || '',
+      hostUid: session?.uid || '',
       hostUids,
+      hostEmails,
       vehicleNumber: '',
       passCode: otp,
       status: 'PRE_APPROVED',
@@ -388,38 +397,44 @@ export const HostView: React.FC<HostViewProps> = ({
     e.preventDefault();
     if (!activeResidentialUnit || !viewerIsPrimary) return;
     const name = familyName.trim();
+    const emailCheck = validateGoogleEmail(familyEmail, { allowSuperAdmin: true });
     const cleanPhone = normalizeIndianMobile(familyPhone);
-    const pin = familyPin.trim().length === 4 ? familyPin.trim() : String(Math.floor(1000 + Math.random() * 9000));
 
     if (!name || name.length < 2 || !/^[A-Za-z][A-Za-z\s.'-]{1,49}$/.test(name)) {
       onShowToast('Enter a valid Name (letters only, at least 2 characters).');
       return;
     }
-    if (!isValidIndianMobile(cleanPhone)) {
-      onShowToast('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9.');
+    if (!emailCheck.valid) {
+      setFamilyEmailError(emailCheck.error);
+      onShowToast(emailCheck.error);
       return;
     }
-    if (flatMembers.some((m) => normalizeIndianMobile(m.phone) === cleanPhone)) {
-      onShowToast(`This Mobile is already registered for ${activeResidentialUnit}`);
+    if (familyPhone.trim() && !isValidIndianMobile(cleanPhone)) {
+      onShowToast('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9, or leave it blank.');
+      return;
+    }
+    if (flatMembers.some((m) => (m.email || '').trim().toLowerCase() === emailCheck.email)) {
+      const msg = `This Google ID is already registered for ${activeResidentialUnit}.`;
+      setFamilyEmailError(msg);
+      onShowToast(msg);
       return;
     }
 
+    setFamilyEmailError('');
     setAddingFamily(true);
     try {
       await onAddFamilyMember({
         zone: 'RESIDENTIAL',
         unit: activeResidentialUnit,
         name,
+        email: emailCheck.email,
         phone: cleanPhone,
-        pin,
         isFamilyMember: true,
-        pinMustChange: true,
-        pinResetRequested: false,
       });
       setFamilyName('');
+      setFamilyEmail('');
       setFamilyPhone('');
-      setFamilyPin('');
-      onShareCredentials(name, cleanPhone, pin);
+      onShareInvite(name, emailCheck.email, cleanPhone, activeResidentialUnit);
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Could not add family member.');
     } finally {
@@ -540,8 +555,8 @@ export const HostView: React.FC<HostViewProps> = ({
             <div>
               <h3 className="text-base font-bold text-slate-900">Add Family Member</h3>
               <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                They sign in with their own Mobile & PIN and receive simultaneous Main Gate alerts for{' '}
-                {activeResidentialUnit}.
+                They sign in directly with their Google ID and receive simultaneous Main Gate alerts
+                for {activeResidentialUnit}.
               </p>
             </div>
             <div className="space-y-3">
@@ -549,36 +564,38 @@ export const HostView: React.FC<HostViewProps> = ({
                 type="text"
                 value={familyName}
                 onChange={(e) => setFamilyName(formatTitleCaseValue(e.target.value))}
-                placeholder="Name"
+                placeholder="Name *"
                 aria-label="Family Member Name"
                 className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
               />
+              <div className="space-y-1">
+                <input
+                  type="email"
+                  value={familyEmail}
+                  onChange={(e) => {
+                    setFamilyEmail(e.target.value);
+                    if (familyEmailError) setFamilyEmailError('');
+                  }}
+                  placeholder="Google ID * (Gmail, Googlemail, or Google domain)"
+                  aria-label="Family Member Google ID"
+                  aria-invalid={Boolean(familyEmailError)}
+                  className={`w-full min-h-[44px] bg-slate-50 border rounded-xl px-4 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:bg-white ${
+                    familyEmailError
+                      ? 'border-rose-400 focus:ring-rose-500'
+                      : 'border-slate-200 focus:ring-indigo-500'
+                  }`}
+                />
+                {familyEmailError && (
+                  <p className="text-[11px] font-semibold text-rose-600 px-1">{familyEmailError}</p>
+                )}
+              </div>
               <MobileInput
                 value={familyPhone}
                 onChange={(formatted) => setFamilyPhone(formatted)}
-                placeholder="Mobile"
-                ariaLabel="Mobile"
+                placeholder="Mobile (Optional)"
+                ariaLabel="Mobile (Optional)"
                 className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm font-bold font-mono-tabular placeholder:font-sans placeholder:font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
               />
-              <div className="flex items-center gap-2">
-                <input
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={familyPin}
-                  onChange={(e) => setFamilyPin(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-                  placeholder="4-Digit PIN"
-                  aria-label="4-Digit PIN"
-                  className="flex-1 min-w-0 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-center font-bold font-mono-tabular tracking-widest placeholder:font-sans placeholder:font-medium placeholder:tracking-normal focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => setFamilyPin(String(Math.floor(1000 + Math.random() * 9000)))}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-bold text-slate-700 shrink-0 transition"
-                >
-                  Random
-                </button>
-              </div>
               <button
                 type="submit"
                 disabled={addingFamily}
@@ -599,8 +616,7 @@ export const HostView: React.FC<HostViewProps> = ({
             Authorised members of {activeResidentialUnit}
           </h4>
           {flatMembers.map((m) => {
-            const isSelf =
-              session && normalizeIndianMobile(m.phone) === normalizeIndianMobile(session.phone);
+            const isSelf = isSameDirectoryUser(m, session);
             const isPrimary = isPrimaryHostOfFlat(m, flatMembers, directory);
             const canDelete = viewerIsPrimary && !isPrimary && !isSelf && flatMembers.length > 1;
             return (
@@ -616,23 +632,32 @@ export const HostView: React.FC<HostViewProps> = ({
                       {isSelf ? ' · You' : ''}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600 mt-1 font-mono-tabular">
-                    {displayIndianMobile(m.phone)} ·{' '}
-                    <span className={m.pinMustChange ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>
-                      {m.pinMustChange ? `Temp PIN: ${m.pin}` : 'Private PIN Set'}
-                    </span>
-                  </p>
+                  {m.email ? (
+                    <p className="text-xs font-medium text-indigo-700 mt-1 break-all">{m.email}</p>
+                  ) : (
+                    <p className="text-xs font-semibold text-amber-700 mt-1">
+                      Google ID not linked yet
+                    </p>
+                  )}
+                  {m.phone && (
+                    <p className="text-xs text-slate-500 mt-0.5 font-mono-tabular">
+                      {displayIndianMobile(m.phone)}
+                    </p>
+                  )}
                 </div>
 
-                {viewerIsPrimary && (
-                  <div className={`grid ${canDelete ? 'grid-cols-2' : 'grid-cols-1'} gap-2 pt-2 border-t border-slate-100`}>
-                    <button
-                      type="button"
-                      onClick={() => onResetUserPin(m)}
-                      className="min-h-[40px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
-                    >
-                      Share New PIN
-                    </button>
+                {viewerIsPrimary && (m.email || canDelete) && (
+                  <div className={`grid ${m.email && canDelete ? 'grid-cols-2' : 'grid-cols-1'} gap-2 pt-2 border-t border-slate-100`}>
+                    {m.email && (
+                      <button
+                        type="button"
+                        onClick={() => onShareInvite(m.name, m.email || '', m.phone, m.unit)}
+                        className="min-h-[40px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition inline-flex items-center justify-center gap-1.5"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Send Invite</span>
+                      </button>
+                    )}
                     {canDelete && (
                       <button
                         type="button"
