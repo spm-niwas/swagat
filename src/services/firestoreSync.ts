@@ -306,6 +306,30 @@ export async function ensureAndResolveFirebaseUser(user: User): Promise<Resolved
   };
 }
 
+export async function fsBindUidToOwnDirectoryEntries(
+  user: User,
+  entries: DirectoryEntry[]
+): Promise<void> {
+  const userEmail = (user.email || '').trim().toLowerCase();
+  if (!userEmail || user.emailVerified === false) return;
+  for (const entry of entries) {
+    if (entry.zone !== 'GUARD' && entry.zone !== 'OFFICE' && entry.zone !== 'RESIDENTIAL') {
+      continue;
+    }
+    const entryEmail = (entry.email || '').trim().toLowerCase();
+    if (entryEmail !== userEmail || entry.uid === user.uid) continue;
+    await updateDoc(doc(db, 'directory', entry.id), {
+      uid: user.uid,
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+    if (entry.zone === 'OFFICE' || entry.zone === 'RESIDENTIAL') {
+      await updateDoc(doc(db, 'destinations', `dest_${entry.id}`), {
+        hostUid: user.uid,
+      }).catch(() => {});
+    }
+  }
+}
+
 export async function seedInitialFirestoreIfNeeded(user: User): Promise<void> {
   const settingsSnap = await getDoc(doc(db, 'settings', 'campus')).catch(() => null);
   if (settingsSnap?.exists()) return;

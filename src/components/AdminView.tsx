@@ -61,7 +61,7 @@ interface ConsolidatedUser {
   resRecs: DirectoryEntry[];
   guardRec: DirectoryEntry | null;
   allEntries: DirectoryEntry[];
-  category: 'OFFICE' | 'OFFICE_RES' | 'GUARD';
+  category: 'OFFICE' | 'OFFICE_RES' | 'RESIDENT' | 'FAMILY' | 'GUARD';
 }
 
 export const AdminView: React.FC<AdminViewProps> = ({
@@ -175,9 +175,18 @@ export const AdminView: React.FC<AdminViewProps> = ({
     });
 
     return Array.from(groupedMap.values()).map((g) => {
+      const hasPrimaryRes = g.resRecs.some((r) => !r.isFamilyMember);
+      const isFamilyOnly =
+        !g.officeRec &&
+        !g.guardRec &&
+        g.resRecs.length > 0 &&
+        g.resRecs.every((r) => r.isFamilyMember === true);
       let category: ConsolidatedUser['category'] = 'OFFICE';
       if (g.guardRec) category = 'GUARD';
-      else if ((g.officeRec && g.resRecs.length > 0) || g.resRecs.length > 0) category = 'OFFICE_RES';
+      else if (g.officeRec && hasPrimaryRes) category = 'OFFICE_RES';
+      else if (g.officeRec) category = 'OFFICE';
+      else if (isFamilyOnly) category = 'FAMILY';
+      else if (g.resRecs.length > 0) category = 'RESIDENT';
       return { ...g, category };
     });
   })();
@@ -344,9 +353,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
   };
 
   const taggableHosts = consolidated.filter(
-    (u) => u.category === 'OFFICE' || u.category === 'OFFICE_RES'
+    (u) => u.category === 'OFFICE' || u.category === 'OFFICE_RES' || u.category === 'RESIDENT'
   );
-  const taggedStaff = consolidated.filter((u) => u.resRecs.length > 0);
+  const taggedStaff = consolidated.filter(
+    (u) => u.category !== 'FAMILY' && u.resRecs.some((r) => !r.isFamilyMember)
+  );
 
   const filteredTagHosts = taggableHosts.filter((h) => {
     const q = hostSearchQuery.trim().toLowerCase();
@@ -371,6 +382,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       directory.some(
         (d) =>
           d.zone === 'RESIDENTIAL' &&
+          !d.isFamilyMember &&
           isSameUnit(d.unit, selectedTagUnitValue) &&
           ((selectedTagHost.email &&
             (d.email || '').trim().toLowerCase() === selectedTagHost.email) ||
@@ -658,10 +670,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       GUARD: { label: 'Security Guard', cls: 'text-amber-800' },
                       OFFICE_RES: { label: 'Office with Residence', cls: 'text-emerald-700' },
                       OFFICE: { label: 'Office Staff', cls: 'text-blue-700' },
+                      RESIDENT: { label: 'Resident Host', cls: 'text-emerald-700' },
+                      FAMILY: { label: 'Family Member', cls: 'text-indigo-700' },
                     };
                     const cat = categoryLabelMap[item.category];
                     const officeLine = item.guardRec?.unit || item.officeRec?.unit || '';
-                    const flatLine = item.resRecs.map((r) => r.unit).join(', ');
+                    const flatLine = Array.from(new Set(item.resRecs.map((r) => r.unit))).join(', ');
                     const isEditing = editingUserKey === item.userKey;
 
                     if (isEditing) {
@@ -997,7 +1011,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           ) : (
                             filteredTagHosts.map((h) => {
                               const isSelected = selectedTagHostKey === h.userKey;
-                              const currentFlats = h.resRecs.map((r) => r.unit).join(', ');
+                              const currentFlats = Array.from(
+                                new Set(h.resRecs.filter((r) => !r.isFamilyMember).map((r) => r.unit))
+                              ).join(', ');
                               return (
                                 <button
                                   key={h.userKey}
@@ -1073,9 +1089,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           ) : (
                             filteredHousingUnits.map((unit) => {
                               const isSelected = selectedTagUnit === unit;
-                              const assignedEntries = directory.filter(
+                              const unitEntries = directory.filter(
                                 (d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, unit)
                               );
+                              const primaryEntries = unitEntries.filter((d) => !d.isFamilyMember);
+                              const familyCount = unitEntries.length - primaryEntries.length;
                               return (
                                 <button
                                   key={unit}
@@ -1096,13 +1114,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     </p>
                                     <p
                                       className={`text-[11px] truncate ${
-                                        assignedEntries.length > 0
+                                        primaryEntries.length > 0
                                           ? 'text-emerald-700 font-semibold'
                                           : 'text-slate-400'
                                       }`}
                                     >
-                                      {assignedEntries.length > 0
-                                        ? `Tagged: ${assignedEntries.map((a) => a.name).join(', ')}`
+                                      {primaryEntries.length > 0
+                                        ? `Tagged: ${primaryEntries.map((a) => a.name).join(', ')}${
+                                            familyCount > 0 ? ` (+${familyCount} family)` : ''
+                                          }`
                                         : 'Unassigned'}
                                     </p>
                                   </div>
@@ -1150,35 +1170,37 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         <p className="text-xs font-bold text-slate-900 truncate">
                           {staff.name}{' '}
                           <span className="font-normal text-[11px] text-slate-500">
-                            · {staff.officeRec?.unit || 'Office Staff'}
+                            · {staff.officeRec?.unit || (staff.category === 'RESIDENT' ? 'Resident Host' : 'Office Staff')}
                             {staff.email ? ` · ${staff.email}` : ''}
                           </span>
                         </p>
-                        {staff.resRecs.map((resEntry) => (
-                          <div
-                            key={resEntry.id}
-                            className="flex items-center justify-between gap-2"
-                          >
-                            <span className="text-xs font-bold text-emerald-800 flex items-center gap-1 truncate">
-                              <Home className="w-3 h-3 shrink-0" />
-                              <span className="truncate">{resEntry.unit}</span>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onRequestConfirm({
-                                  title: 'Untag Housing Unit',
-                                  message: `Remove ${resEntry.unit} from ${staff.name}?`,
-                                  confirmLabel: 'Untag',
-                                  onConfirm: () => onDeleteDirectoryEntry(resEntry.id),
-                                })
-                              }
-                              className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shrink-0 transition"
+                        {staff.resRecs
+                          .filter((r) => !r.isFamilyMember)
+                          .map((resEntry) => (
+                            <div
+                              key={resEntry.id}
+                              className="flex items-center justify-between gap-2"
                             >
-                              Untag
-                            </button>
-                          </div>
-                        ))}
+                              <span className="text-xs font-bold text-emerald-800 flex items-center gap-1 truncate">
+                                <Home className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{resEntry.unit}</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onRequestConfirm({
+                                    title: 'Untag Housing Unit',
+                                    message: `Remove ${resEntry.unit} from ${staff.name}?`,
+                                    confirmLabel: 'Untag',
+                                    onConfirm: () => onDeleteDirectoryEntry(resEntry.id),
+                                  })
+                                }
+                                className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold shrink-0 transition"
+                              >
+                                Untag
+                              </button>
+                            </div>
+                          ))}
                       </div>
                     ))
                   )}
@@ -1193,9 +1215,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     </p>
                   ) : (
                     housingUnits.map((unit) => {
-                      const assignedEntries = directory.filter(
+                      const unitEntries = directory.filter(
                         (d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, unit)
                       );
+                      const primaryEntries = unitEntries.filter((d) => !d.isFamilyMember);
+                      const familyCount = unitEntries.length - primaryEntries.length;
                       return (
                         <div
                           key={unit}
@@ -1208,13 +1232,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             </p>
                             <p
                               className={`text-[11px] truncate mt-0.5 ${
-                                assignedEntries.length > 0
+                                primaryEntries.length > 0
                                   ? 'text-emerald-700 font-semibold'
                                   : 'text-slate-400'
                               }`}
                             >
-                              {assignedEntries.length > 0
-                                ? `Tagged: ${assignedEntries.map((a) => a.name).join(', ')}`
+                              {primaryEntries.length > 0
+                                ? `Tagged: ${primaryEntries.map((a) => a.name).join(', ')}${
+                                    familyCount > 0 ? ` (+${familyCount} family)` : ''
+                                  }`
                                 : 'Unassigned'}
                             </p>
                           </div>

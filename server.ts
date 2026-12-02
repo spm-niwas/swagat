@@ -21,6 +21,8 @@ interface DirectoryEntry {
   name: string;
   email?: string;
   phone: string;
+  primaryHostUid?: string;
+  primaryHostDirectoryId?: string;
   isFamilyMember?: boolean;
   isPrimaryHost?: boolean;
 }
@@ -379,6 +381,10 @@ async function startServer() {
         name: String(item.name).trim(),
         email: item.email ? String(item.email).trim().toLowerCase() : undefined,
         phone: isAdminEntry ? '' : normalizePhone(String(item.phone || '')) || String(item.phone || ''),
+        ...(item.primaryHostUid ? { primaryHostUid: String(item.primaryHostUid) } : {}),
+        ...(item.primaryHostDirectoryId
+          ? { primaryHostDirectoryId: String(item.primaryHostDirectoryId) }
+          : {}),
         isFamilyMember: Boolean(item.isFamilyMember),
         isPrimaryHost: Boolean(item.isPrimaryHost),
       };

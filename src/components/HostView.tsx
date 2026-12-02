@@ -69,8 +69,8 @@ interface HostViewProps {
   onRefreshVisitors: () => Promise<void>;
   onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<void>;
   onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
-  onAddFamilyMember: (entry: Omit<DirectoryEntry, 'id'>) => Promise<void>;
-  onDeleteDirectoryEntry: (id: string) => Promise<void>;
+  onAddFamilyMember: (entry: Omit<DirectoryEntry, 'id' | 'unit'>, units: string[]) => Promise<void>;
+  onDeleteDirectoryEntry: (idOrIds: string | string[]) => Promise<void>;
   onShareInvite: (name: string, email: string, phone?: string, unit?: string) => void;
   onRequestConfirm: (cfg: ConfirmDialogConfig) => void;
   onShowToast: (msg: string) => void;
@@ -102,6 +102,7 @@ export const HostView: React.FC<HostViewProps> = ({
   const [guestPhone, setGuestPhone] = useState('');
   const [guestType, setGuestType] = useState('Personal Guest');
   const [preApproveZone, setPreApproveZone] = useState<AccessZone>('RESIDENTIAL');
+  const [selectedResLabel, setSelectedResLabel] = useState('');
   const [guestNote, setGuestNote] = useState('');
   const [generatedOtp, setGeneratedOtp] = useState('');
   const [lastGuestName, setLastGuestName] = useState('');
@@ -215,27 +216,106 @@ export const HostView: React.FC<HostViewProps> = ({
   const pendingVisitors = unitVisitors.filter((v) => v.status === 'PENDING');
   const historyVisitors = unitVisitors.filter((v) => v.status !== 'PENDING');
 
-  const activeResidentialUnit = (() => {
-    const resUnit = residentialLabels[0];
-    if (resUnit) {
-      return extractUnitName(resUnit);
-    }
-    return '';
-  })();
+  const uniqueResidentialUnits = Array.from(
+    new Map(
+      (residentialEntries.length > 0
+        ? residentialEntries.map((d) => d.unit)
+        : residentialLabels.map(extractUnitName)
+      )
+        .filter(Boolean)
+        .map((u) => [u.trim().toLowerCase(), u.trim()] as const)
+    ).values()
+  );
 
-  const flatMembers = activeResidentialUnit
+  const uniqueResidentialKeys = new Set(uniqueResidentialUnits.map((u) => u.toLowerCase()));
+  const allFlatMembers = uniqueResidentialUnits.length
     ? directory.filter(
-        (d) =>
-          d.zone === 'RESIDENTIAL' &&
-          d.unit.toLowerCase() === activeResidentialUnit.toLowerCase()
+        (d) => d.zone === 'RESIDENTIAL' && uniqueResidentialKeys.has(d.unit.trim().toLowerCase())
       )
     : [];
 
-  const viewerIsPrimary = (() => {
-    if (!activeResidentialUnit || !session) return false;
-    const me = flatMembers.find((m) => isSameDirectoryUser(m, session));
-    return isPrimaryHostOfFlat(me, flatMembers, directory);
+  const primaryResidentialEntries = session
+    ? uniqueResidentialUnits
+        .map((unitName) => {
+          const unitMembers = allFlatMembers.filter(
+            (d) => d.unit.trim().toLowerCase() === unitName.toLowerCase()
+          );
+          const me = unitMembers.find((m) => isSameDirectoryUser(m, session));
+          return me && isPrimaryHostOfFlat(me, unitMembers, directory) ? me : null;
+        })
+        .filter((e): e is DirectoryEntry => Boolean(e))
+    : [];
+
+  const primaryUnitsList = primaryResidentialEntries.map((e) => e.unit.trim());
+  const viewerIsPrimary = primaryResidentialEntries.length > 0;
+  const activeResidentialUnit = uniqueResidentialUnits[0] || '';
+  const allResidentialUnitsText = uniqueResidentialUnits.join(', ');
+
+  const groupedFlatMembers = (() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        name: string;
+        email: string;
+        phone: string;
+        isPrimary: boolean;
+        isSelf: boolean;
+        coveredUnits: string[];
+        deletableIds: string[];
+      }
+    >();
+
+    for (const m of allFlatMembers) {
+      const cleanEmail = (m.email || '').trim().toLowerCase();
+      const cleanPhone = normalizeIndianMobile(m.phone);
+      const key = cleanEmail
+        ? `E_${cleanEmail}`
+        : cleanPhone
+          ? `P_${cleanPhone}`
+          : `ID_${m.id}`;
+
+      const unitMembers = allFlatMembers.filter(
+        (d) => d.unit.trim().toLowerCase() === m.unit.trim().toLowerCase()
+      );
+      const isPrimaryHere = isPrimaryHostOfFlat(m, unitMembers, directory);
+      const isSelfHere = isSameDirectoryUser(m, session);
+
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          name: m.name,
+          email: cleanEmail,
+          phone: m.phone || '',
+          isPrimary: isPrimaryHere,
+          isSelf: isSelfHere,
+          coveredUnits: [m.unit.trim()],
+          deletableIds: !isPrimaryHere && !isSelfHere ? [m.id] : [],
+        });
+      } else {
+        const existing = map.get(key)!;
+        if (isPrimaryHere) existing.isPrimary = true;
+        if (isSelfHere) existing.isSelf = true;
+        if (!existing.phone && m.phone) existing.phone = m.phone;
+        if (!existing.coveredUnits.some((u) => u.toLowerCase() === m.unit.trim().toLowerCase())) {
+          existing.coveredUnits.push(m.unit.trim());
+        }
+        if (!isPrimaryHere && !isSelfHere && !existing.deletableIds.includes(m.id)) {
+          existing.deletableIds.push(m.id);
+        }
+      }
+    }
+
+    return Array.from(map.values());
   })();
+
+  useEffect(() => {
+    if (residentialLabels.length > 0 && !residentialLabels.includes(selectedResLabel)) {
+      setSelectedResLabel(residentialLabels[0]);
+    } else if (residentialLabels.length === 0 && selectedResLabel) {
+      setSelectedResLabel('');
+    }
+  }, [residentialLabels, selectedResLabel]);
 
   useEffect(() => {
     if (hasOfficeAccess && !hasHouseAccess) {
@@ -246,6 +326,7 @@ export const HostView: React.FC<HostViewProps> = ({
   }, [hasOfficeAccess, hasHouseAccess]);
 
   const getSelectedDestination = (): { zone: AccessZone; destination: string } => {
+    const activeResLabel = selectedResLabel || residentialLabels[0] || '';
     if (isDualHost) {
       if (preApproveZone === 'OFFICE') {
         return {
@@ -256,10 +337,11 @@ export const HostView: React.FC<HostViewProps> = ({
       return {
         zone: 'RESIDENTIAL',
         destination:
-          residentialLabels[0] || resolveHostDestinationForCategory(guestType, session, directory),
+          activeResLabel || resolveHostDestinationForCategory(guestType, session, directory),
       };
     }
-    const fallbackDest = resolveHostDestinationForCategory(guestType, session, directory);
+    const fallbackDest =
+      activeResLabel || resolveHostDestinationForCategory(guestType, session, directory);
     const isRes =
       hasHouseAccess ||
       fallbackDest.toLowerCase().startsWith('flat') ||
@@ -454,7 +536,7 @@ export const HostView: React.FC<HostViewProps> = ({
 
   const handleAddFamilySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeResidentialUnit || !viewerIsPrimary) return;
+    if (!viewerIsPrimary || primaryUnitsList.length === 0) return;
     const name = familyName.trim();
     const emailCheck = validateGoogleEmail(familyEmail, { allowSuperAdmin: true });
     const cleanPhone = normalizeIndianMobile(familyPhone);
@@ -472,8 +554,18 @@ export const HostView: React.FC<HostViewProps> = ({
       onShowToast('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9, or leave it blank.');
       return;
     }
-    if (flatMembers.some((m) => (m.email || '').trim().toLowerCase() === emailCheck.email)) {
-      const msg = `This Google ID is already registered for ${activeResidentialUnit}.`;
+
+    const targetUnits = primaryUnitsList.filter(
+      (unitName) =>
+        !allFlatMembers.some(
+          (m) =>
+            m.unit.trim().toLowerCase() === unitName.toLowerCase() &&
+            (m.email || '').trim().toLowerCase() === emailCheck.email
+        )
+    );
+
+    if (targetUnits.length === 0) {
+      const msg = `This Google ID is already registered for ${allResidentialUnitsText}.`;
       setFamilyEmailError(msg);
       onShowToast(msg);
       return;
@@ -482,18 +574,20 @@ export const HostView: React.FC<HostViewProps> = ({
     setFamilyEmailError('');
     setAddingFamily(true);
     try {
-      await onAddFamilyMember({
-        zone: 'RESIDENTIAL',
-        unit: activeResidentialUnit,
-        name,
-        email: emailCheck.email,
-        phone: cleanPhone,
-        isFamilyMember: true,
-      });
+      await onAddFamilyMember(
+        {
+          zone: 'RESIDENTIAL',
+          name,
+          email: emailCheck.email,
+          phone: cleanPhone,
+          isFamilyMember: true,
+        },
+        targetUnits
+      );
       setFamilyName('');
       setFamilyEmail('');
       setFamilyPhone('');
-      onShareInvite(name, emailCheck.email, cleanPhone, activeResidentialUnit);
+      onShareInvite(name, emailCheck.email, cleanPhone, targetUnits.join(', '));
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Could not add family member.');
     } finally {
@@ -613,7 +707,9 @@ export const HostView: React.FC<HostViewProps> = ({
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Host Portal</span>
           </button>
-          <span className="text-xs font-bold text-emerald-700">{activeResidentialUnit}</span>
+          <span className="text-xs font-bold text-emerald-700 truncate max-w-[55%] text-right">
+            {allResidentialUnitsText}
+          </span>
         </div>
 
         {viewerIsPrimary ? (
@@ -624,8 +720,9 @@ export const HostView: React.FC<HostViewProps> = ({
             <div>
               <h3 className="text-base font-bold text-slate-900">Add Family Member</h3>
               <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                They sign in directly with their Google ID and receive simultaneous Main Gate alerts
-                for {activeResidentialUnit}.
+                They sign in directly with their Google ID and automatically receive Main Gate
+                alerts for {primaryUnitsList.length > 1 ? `all your flats (${primaryUnitsList.join(', ')})` : activeResidentialUnit}.
+                Any new flats tagged to you are linked automatically.
               </p>
             </div>
             <div className="space-y-3">
@@ -676,29 +773,33 @@ export const HostView: React.FC<HostViewProps> = ({
           </form>
         ) : (
           <div className="bg-indigo-50/80 border border-indigo-200 rounded-2xl p-4 text-xs text-indigo-950 font-medium leading-relaxed">
-            Only the <strong>Primary Host</strong> of {activeResidentialUnit} can add or remove family members.
+            Only the <strong>Primary Host</strong> of {allResidentialUnitsText} can add or remove family members.
           </div>
         )}
 
         <div className="space-y-2">
           <h4 className="text-xs font-bold text-slate-500 px-1">
-            Authorised members of {activeResidentialUnit}
+            Authorised members of {allResidentialUnitsText}
           </h4>
-          {flatMembers.map((m) => {
-            const isSelf = isSameDirectoryUser(m, session);
-            const isPrimary = isPrimaryHostOfFlat(m, flatMembers, directory);
-            const canDelete = viewerIsPrimary && !isPrimary && !isSelf && flatMembers.length > 1;
+          {groupedFlatMembers.map((m) => {
+            const canDelete =
+              viewerIsPrimary &&
+              !m.isPrimary &&
+              !m.isSelf &&
+              m.deletableIds.length > 0 &&
+              groupedFlatMembers.length > 1;
+            const coveredText = m.coveredUnits.join(', ');
             return (
               <div
-                key={m.id}
+                key={m.key}
                 className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm space-y-2.5"
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-base font-bold text-slate-900 break-words">{m.name}</p>
                     <span className="text-xs font-semibold text-slate-600">
-                      {isPrimary ? 'Primary Host' : 'Family Member'}
-                      {isSelf ? ' · You' : ''}
+                      {m.isPrimary ? 'Primary Host' : 'Family Member'}
+                      {m.isSelf ? ' · You' : ''}
                     </span>
                   </div>
                   {m.email ? (
@@ -713,6 +814,11 @@ export const HostView: React.FC<HostViewProps> = ({
                       {displayIndianMobile(m.phone)}
                     </p>
                   )}
+                  {uniqueResidentialUnits.length > 1 && (
+                    <p className="text-[11px] font-semibold text-emerald-700 mt-1">
+                      {coveredText}
+                    </p>
+                  )}
                 </div>
 
                 {viewerIsPrimary && (m.email || canDelete) && (
@@ -720,7 +826,7 @@ export const HostView: React.FC<HostViewProps> = ({
                     {m.email && (
                       <button
                         type="button"
-                        onClick={() => onShareInvite(m.name, m.email || '', m.phone, m.unit)}
+                        onClick={() => onShareInvite(m.name, m.email || '', m.phone, coveredText)}
                         className="min-h-[40px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition inline-flex items-center justify-center gap-1.5"
                       >
                         <Send className="w-3.5 h-3.5" />
@@ -733,8 +839,11 @@ export const HostView: React.FC<HostViewProps> = ({
                         onClick={() =>
                           onRequestConfirm({
                             title: 'Delete Family Member',
-                            message: `Remove ${m.name} from ${m.unit}? They will lose gate alert and login access.`,
-                            onConfirm: () => onDeleteDirectoryEntry(m.id),
+                            message: `Remove ${m.name} from ${coveredText}? They will lose gate alert and login access.`,
+                            onConfirm: () =>
+                              onDeleteDirectoryEntry(
+                                m.deletableIds.length === 1 ? m.deletableIds[0] : m.deletableIds
+                              ),
                           })
                         }
                         className="min-h-[40px] py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition inline-flex items-center justify-center gap-1"
@@ -1053,9 +1162,26 @@ export const HostView: React.FC<HostViewProps> = ({
                 }`}
               >
                 <Home className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{extractUnitName(residentialLabels[0] || 'Residence')}</span>
+                <span className="truncate">
+                  {extractUnitName(selectedResLabel || residentialLabels[0] || 'Residence')}
+                </span>
               </button>
             </div>
+          )}
+
+          {(!isDualHost || preApproveZone === 'RESIDENTIAL') && residentialLabels.length > 1 && (
+            <select
+              value={selectedResLabel || residentialLabels[0]}
+              onChange={(e) => setSelectedResLabel(e.target.value)}
+              aria-label="Select Residence Flat"
+              className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+            >
+              {residentialLabels.map((lbl) => (
+                <option key={lbl} value={lbl}>
+                  {extractUnitName(lbl)}
+                </option>
+              ))}
+            </select>
           )}
 
           <input
@@ -1229,7 +1355,7 @@ export const HostView: React.FC<HostViewProps> = ({
         <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
       </button>
 
-      {activeResidentialUnit && (
+      {uniqueResidentialUnits.length > 0 && (
         <button
           type="button"
           onClick={() => setSubView('family')}
@@ -1242,7 +1368,8 @@ export const HostView: React.FC<HostViewProps> = ({
             <div className="text-left">
               <p className="text-sm font-bold text-slate-900">Add / Manage Family</p>
               <p className="text-xs text-slate-500">
-                {flatMembers.length} {flatMembers.length === 1 ? 'member' : 'members'} · Parallel gate approval access
+                {groupedFlatMembers.length}{' '}
+                {groupedFlatMembers.length === 1 ? 'member' : 'members'} · Parallel gate approval access
               </p>
             </div>
           </div>

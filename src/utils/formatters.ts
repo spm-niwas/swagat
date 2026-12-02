@@ -198,9 +198,14 @@ export function isSameDirectoryUser(
 export function getZoneDirectoryLabels(directory: DirectoryEntry[], zone: AccessZone): string[] {
   const entries = directory.filter((d) => d.zone === zone);
   if (zone === 'RESIDENTIAL') {
+    const ordered = [...entries].sort((a, b) => {
+      const aScore = a.isPrimaryHost ? 0 : a.isFamilyMember || a.primaryHostUid ? 2 : 1;
+      const bScore = b.isPrimaryHost ? 0 : b.isFamilyMember || b.primaryHostUid ? 2 : 1;
+      return aScore - bScore;
+    });
     const seenUnits = new Set<string>();
     const labels: string[] = [];
-    entries.forEach((d) => {
+    ordered.forEach((d) => {
       const key = d.unit.trim().toLowerCase();
       if (!seenUnits.has(key)) {
         seenUnits.add(key);

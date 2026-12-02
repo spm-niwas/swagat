@@ -20,6 +20,7 @@ import {
   haversineMeters,
   isMobileDevice,
   isSameDirectoryUser,
+  isSameUnit,
   normalizeIndianMobile,
   playGateDoorbellChime,
   SUPERADMIN_EMAIL,
@@ -45,6 +46,7 @@ import {
   ensureAndResolveFirebaseUser,
   formatFirebaseAuthError,
   fsAddHousingUnits,
+  fsBindUidToOwnDirectoryEntries,
   fsCreateDirectoryEntries,
   fsCreateVisitor,
   fsDeleteAllTestData,
@@ -295,6 +297,22 @@ export default function App() {
       );
     }
   }, [directory, session]);
+
+  // Ensure any newly synced directory entries for the signed-in user get their UID bound
+  useEffect(() => {
+    if (!firebaseUser || firebaseUser.emailVerified === false || directory.length === 0) return;
+    const email = (firebaseUser.email || '').trim().toLowerCase();
+    if (!email) return;
+    const unbound = directory.filter(
+      (d) =>
+        (d.zone === 'GUARD' || d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL') &&
+        (d.email || '').trim().toLowerCase() === email &&
+        d.uid !== firebaseUser.uid
+    );
+    if (unbound.length > 0) {
+      fsBindUidToOwnDirectoryEntries(firebaseUser, unbound).catch(() => {});
+    }
+  }, [firebaseUser, directory]);
 
   // Unlock WebAudio on first user gesture when alerts enabled
   useEffect(() => {
@@ -740,24 +758,101 @@ export default function App() {
         (d) => (d.email || '').trim().toLowerCase() === cleanEmail && d.zone === 'OFFICE'
       ) ||
       directory.find(
-        (d) => (d.email || '').trim().toLowerCase() === cleanEmail && d.zone === 'RESIDENTIAL'
+        (d) =>
+          (d.email || '').trim().toLowerCase() === cleanEmail &&
+          d.zone === 'RESIDENTIAL' &&
+          !d.isFamilyMember
       );
     if (!hostRec) {
       showToast('Select a valid host with a Google ID.');
       return;
     }
-    await saveCreateDirectoryEntries([
+
+    const hostResRecs = directory.filter(
+      (d) =>
+        d.zone === 'RESIDENTIAL' &&
+        !d.isFamilyMember &&
+        ((d.email || '').trim().toLowerCase() === cleanEmail ||
+          (hostRec.uid && d.uid === hostRec.uid))
+    );
+    const hostResIds = new Set(hostResRecs.map((r) => r.id));
+    const hostResUnits = new Set(hostResRecs.map((r) => r.unit.trim().toLowerCase()));
+    const hostUid = hostRec.uid || hostResRecs.find((r) => r.uid)?.uid;
+
+    const rawFamilyMembers = directory.filter((d) => {
+      if (d.zone !== 'RESIDENTIAL' || d.isFamilyMember !== true) return false;
+      if (hostUid && d.primaryHostUid) {
+        return d.primaryHostUid === hostUid;
+      }
+      if (d.primaryHostDirectoryId) {
+        return hostResIds.has(d.primaryHostDirectoryId);
+      }
+      return hostResUnits.has(d.unit.trim().toLowerCase());
+    });
+
+    const uniqueFamilyMap = new Map<string, DirectoryEntry>();
+    for (const fam of rawFamilyMembers) {
+      const famEmail = (fam.email || '').trim().toLowerCase();
+      const famPhone = normalizeIndianMobile(fam.phone);
+      const key = famEmail
+        ? `E_${famEmail}`
+        : famPhone
+          ? `P_${famPhone}`
+          : `N_${fam.name.trim().toLowerCase()}`;
+      if (!uniqueFamilyMap.has(key)) {
+        uniqueFamilyMap.set(key, fam);
+      }
+    }
+
+    const { created } = await saveCreateDirectoryEntries([
       {
         zone: 'RESIDENTIAL',
         unit,
         name: hostRec.name,
         email: cleanEmail,
         phone: hostRec.phone,
-        ...(hostRec.uid ? { uid: hostRec.uid } : {}),
+        ...(hostUid ? { uid: hostUid } : {}),
         isPrimaryHost: true,
       },
     ]);
-    showToast(`Tagged ${hostRec.name} to ${unit}`);
+    const createdPrimaryId = created[0]?.id;
+
+    const existingInTargetUnit = directory.filter(
+      (d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, unit)
+    );
+    const inheritedFamilyEntries: Array<Omit<DirectoryEntry, 'id'>> = [];
+    for (const fam of uniqueFamilyMap.values()) {
+      const famEmail = (fam.email || '').trim().toLowerCase();
+      const famPhone = normalizeIndianMobile(fam.phone);
+      const alreadyInUnit = existingInTargetUnit.some(
+        (ex) =>
+          (famEmail && (ex.email || '').trim().toLowerCase() === famEmail) ||
+          (!famEmail && famPhone && normalizeIndianMobile(ex.phone) === famPhone)
+      );
+      if (alreadyInUnit) continue;
+      inheritedFamilyEntries.push({
+        zone: 'RESIDENTIAL',
+        unit,
+        name: fam.name,
+        ...(famEmail ? { email: famEmail } : {}),
+        phone: fam.phone || '',
+        ...(fam.uid ? { uid: fam.uid } : {}),
+        ...(hostUid ? { primaryHostUid: hostUid } : {}),
+        ...(createdPrimaryId ? { primaryHostDirectoryId: createdPrimaryId } : {}),
+        isFamilyMember: true,
+        isPrimaryHost: false,
+      });
+    }
+
+    if (inheritedFamilyEntries.length > 0) {
+      await saveCreateDirectoryEntries(inheritedFamilyEntries);
+    }
+
+    showToast(
+      inheritedFamilyEntries.length > 0
+        ? `Tagged ${hostRec.name} (+${inheritedFamilyEntries.length} family) to ${unit}`
+        : `Tagged ${hostRec.name} to ${unit}`
+    );
   };
 
   // Pure mobile shell
@@ -877,25 +972,53 @@ export default function App() {
                       await saveUpdateVisitorStatus(id, st);
                       showToast(st === 'APPROVED' ? 'Entry Approved!' : 'Entry Denied.');
                     }}
-                    onAddFamilyMember={async (entry) => {
-                      const primaryRec = directory.find(
-                        (d) =>
-                          d.zone === 'RESIDENTIAL' &&
-                          !d.isFamilyMember &&
-                          isSameDirectoryUser(d, session) &&
-                          d.unit.toLowerCase() === entry.unit.toLowerCase()
-                      );
+                    onAddFamilyMember={async (entryBase, units) => {
                       const ownerUid = firebaseUser?.uid || session.uid;
-                      await saveCreateDirectoryEntries([
-                        {
-                          ...entry,
-                          ...(ownerUid ? { primaryHostUid: ownerUid } : {}),
-                          ...(primaryRec ? { primaryHostDirectoryId: primaryRec.id } : {}),
-                        },
-                      ]);
+                      const matchedPrimaries = units
+                        .map((unitName) => ({
+                          unitName,
+                          primaryRec: directory.find(
+                            (d) =>
+                              d.zone === 'RESIDENTIAL' &&
+                              !d.isFamilyMember &&
+                              isSameDirectoryUser(d, session) &&
+                              d.unit.trim().toLowerCase() === unitName.trim().toLowerCase()
+                          ),
+                        }))
+                        .filter((item): item is { unitName: string; primaryRec: DirectoryEntry } =>
+                          Boolean(item.primaryRec)
+                        );
+
+                      if (isCloudMode && firebaseUser) {
+                        const unbound = matchedPrimaries
+                          .map((item) => item.primaryRec)
+                          .filter((rec) => rec.uid !== firebaseUser.uid);
+                        if (unbound.length > 0) {
+                          await fsBindUidToOwnDirectoryEntries(firebaseUser, unbound);
+                        }
+                      }
+
+                      const entriesToCreate =
+                        matchedPrimaries.length > 0
+                          ? matchedPrimaries.map(({ unitName, primaryRec }) => ({
+                              ...entryBase,
+                              unit: primaryRec.unit || unitName,
+                              ...(ownerUid ? { primaryHostUid: ownerUid } : {}),
+                              primaryHostDirectoryId: primaryRec.id,
+                            }))
+                          : units.map((unitName) => ({
+                              ...entryBase,
+                              unit: unitName,
+                              ...(ownerUid ? { primaryHostUid: ownerUid } : {}),
+                            }));
+
+                      await saveCreateDirectoryEntries(entriesToCreate);
                     }}
-                    onDeleteDirectoryEntry={async (id) => {
-                      await saveDeleteDirectoryEntry(id);
+                    onDeleteDirectoryEntry={async (idOrIds) => {
+                      const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+                      for (const targetId of ids) {
+                        await saveDeleteDirectoryEntry(targetId);
+                      }
                       showToast('Family member removed.');
                     }}
                     onShareInvite={handleShareInvite}
@@ -931,7 +1054,27 @@ export default function App() {
                 }}
                 onTagHostToHousingUnit={handleTagHostToHousingUnit}
                 onDeleteDirectoryEntry={async (id) => {
+                  const target = directory.find((d) => d.id === id);
                   await saveDeleteDirectoryEntry(id);
+                  if (target && target.zone === 'RESIDENTIAL' && !target.isFamilyMember) {
+                    const otherPrimariesOnUnit = directory.some(
+                      (d) =>
+                        d.id !== id &&
+                        d.zone === 'RESIDENTIAL' &&
+                        !d.isFamilyMember &&
+                        isSameUnit(d.unit, target.unit)
+                    );
+                    const linkedFamily = directory.filter((d) => {
+                      if (d.zone !== 'RESIDENTIAL' || !d.isFamilyMember) return false;
+                      if (!isSameUnit(d.unit, target.unit)) return false;
+                      if (d.primaryHostDirectoryId === target.id) return true;
+                      if (target.uid && d.primaryHostUid === target.uid) return true;
+                      return !otherPrimariesOnUnit;
+                    });
+                    for (const fam of linkedFamily) {
+                      await saveDeleteDirectoryEntry(fam.id);
+                    }
+                  }
                   showToast('Directory entry removed.');
                 }}
                 onDeleteUser={async (opts) => {
