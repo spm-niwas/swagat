@@ -10,6 +10,7 @@ import {
   History,
   Home,
   Maximize2,
+  Phone,
   QrCode,
   RefreshCw,
   Send,
@@ -875,65 +876,102 @@ export const HostView: React.FC<HostViewProps> = ({
             No visitors waiting at the gate right now.
           </div>
         ) : (
-          pendingVisitors.map((v) => (
-            <div
-              key={v.id}
-              className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-sm space-y-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs font-bold text-amber-900">Waiting for Approval</span>
-                    <span
-                      className={`inline-flex items-center gap-1 text-[11px] font-bold ${
-                        v.zone === 'OFFICE' ? 'text-blue-700' : 'text-emerald-700'
-                      }`}
-                    >
-                      {v.zone === 'OFFICE' ? (
-                        <Building2 className="w-3.5 h-3.5" />
-                      ) : (
-                        <Home className="w-3.5 h-3.5" />
-                      )}
-                      <span>{v.zone === 'OFFICE' ? 'Office' : 'Residence'}</span>
-                    </span>
-                  </div>
-                  <h4 className="font-bold text-slate-900 text-base mt-0.5">{v.visitorName}</h4>
-                  <p className="text-xs text-slate-600">
-                    {v.visitorType} · <span className="font-mono-tabular">{displayIndianMobile(v.visitorPhone)}</span>
-                  </p>
-                  <p className="text-xs font-semibold text-slate-700 mt-0.5">
-                    For: {v.destination}
-                  </p>
-                  {v.idProof && (
-                    <p className="text-xs font-mono-tabular text-indigo-800 mt-0.5">
-                      ID: {v.idProof}
+          pendingVisitors.map((v) => {
+            const cleanVisitorPhone = normalizeIndianMobile(v.visitorPhone);
+            const hasValidPhone = isValidIndianMobile(cleanVisitorPhone);
+            const waVerifyMsg = `Namaste ${v.visitorName}, checking on your entry request at the SPM NIWAS Main Gate for ${v.destination}.`;
+            const waVerifyUrl = `https://wa.me/91${cleanVisitorPhone}?text=${encodeURIComponent(waVerifyMsg)}`;
+
+            return (
+              <div
+                key={v.id}
+                className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-sm space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-amber-900">Waiting for Approval</span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-bold ${
+                          v.zone === 'OFFICE' ? 'text-blue-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {v.zone === 'OFFICE' ? (
+                          <Building2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <Home className="w-3.5 h-3.5" />
+                        )}
+                        <span>{v.zone === 'OFFICE' ? 'Office' : 'Residence'}</span>
+                      </span>
+                    </div>
+                    <h4 className="font-bold text-slate-900 text-base mt-0.5">{v.visitorName}</h4>
+                    <p className="text-xs text-slate-600">
+                      {v.visitorType} ·{' '}
+                      <span className="font-mono-tabular">
+                        {hasValidPhone ? displayIndianMobile(cleanVisitorPhone) : v.visitorPhone}
+                      </span>
                     </p>
-                  )}
+                    <p className="text-xs font-semibold text-slate-700 mt-0.5">
+                      For: {v.destination}
+                    </p>
+                    {v.vehicleNumber && (
+                      <p className="text-xs font-mono-tabular text-slate-600 mt-0.5">
+                        Vehicle: {v.vehicleNumber}
+                      </p>
+                    )}
+                    {v.idProof && (
+                      <p className="text-xs font-mono-tabular text-indigo-800 mt-0.5">
+                        ID: {v.idProof}
+                      </p>
+                    )}
+                  </div>
+                  <span className="text-xs font-bold font-mono-tabular text-slate-500 shrink-0">
+                    {v.timeLabel}
+                  </span>
                 </div>
-                <span className="text-xs font-bold font-mono-tabular text-slate-500 shrink-0">
-                  {v.timeLabel}
-                </span>
+
+                {hasValidPhone && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <a
+                      href={`tel:+91${cleanVisitorPhone}`}
+                      className="min-h-[38px] bg-white hover:bg-slate-100 text-slate-800 border border-amber-300 font-bold text-xs py-2 px-3 rounded-xl transition inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>Call Visitor</span>
+                    </a>
+                    <a
+                      href={waVerifyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[38px] bg-white hover:bg-emerald-50 text-emerald-800 border border-amber-300 font-bold text-xs py-2 px-3 rounded-xl transition inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>WhatsApp</span>
+                    </a>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdateVisitorStatus(v.id, 'APPROVED')}
+                    className="min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 rounded-xl shadow transition inline-flex items-center justify-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Approve</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateVisitorStatus(v.id, 'DENIED')}
+                    className="min-h-[44px] bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs py-2.5 rounded-xl transition inline-flex items-center justify-center gap-1.5"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>Deny</span>
+                  </button>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => onUpdateVisitorStatus(v.id, 'APPROVED')}
-                  className="min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2.5 rounded-xl shadow transition inline-flex items-center justify-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Approve</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateVisitorStatus(v.id, 'DENIED')}
-                  className="min-h-[44px] bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs py-2.5 rounded-xl transition inline-flex items-center justify-center gap-1.5"
-                >
-                  <XCircle className="w-4 h-4" />
-                  <span>Deny</span>
-                </button>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
