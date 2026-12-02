@@ -4,9 +4,11 @@ import {
   ArrowRight,
   Building2,
   Camera,
+  CheckCircle2,
   ClipboardList,
   Home,
   Loader2,
+  QrCode,
   Search,
   Sparkles,
   X,
@@ -56,10 +58,89 @@ export const GuardView: React.FC<GuardViewProps> = ({
   const [visitorPhone, setVisitorPhone] = useState('');
   const [visitorType, setVisitorType] = useState('Personal Guest');
   const [visitorVehicle, setVisitorVehicle] = useState('');
+  const [visitorIdProof, setVisitorIdProof] = useState('');
   const [aiScanning, setAiScanning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const [seenPendingIds, setSeenPendingIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('swagat_guard_seen_pending_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [dismissedApprovedIds, setDismissedApprovedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('swagat_guard_dismissed_approved_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  });
+  const prevStatusByIdRef = useRef<Map<string, VisitorStatus> | null>(null);
+
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const compressImageForScan = (file: File): Promise<{ base64Data: string; mimeType: string }> =>
+    new Promise((resolve, reject) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1280;
+          let width = img.naturalWidth || img.width;
+          let height = img.naturalHeight || img.height;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, width);
+          canvas.height = Math.max(1, height);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas unavailable');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressedUrl = canvas.toDataURL('image/jpeg', 0.82);
+          const base64Data = compressedUrl.split(',')[1];
+          if (!base64Data) throw new Error('Could not encode compressed image.');
+          resolve({ base64Data, mimeType: 'image/jpeg' });
+        } catch (err) {
+          reject(err);
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        if (file.size > 4 * 1024 * 1024) {
+          reject(new Error('Image format not supported or too large (>4 MB). Take a JPEG/PNG photo.'));
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const dataUrl = String(ev.target?.result || '');
+          const base64Data = dataUrl.split(',')[1];
+          if (!base64Data) {
+            reject(new Error('Could not read image.'));
+            return;
+          }
+          resolve({ base64Data, mimeType: file.type || 'image/jpeg' });
+        };
+        reader.onerror = () => reject(new Error('Could not read image.'));
+        reader.readAsDataURL(file);
+      };
+      img.src = objectUrl;
+    });
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -70,6 +151,62 @@ export const GuardView: React.FC<GuardViewProps> = ({
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
+
+  useEffect(() => {
+    const pendingIdsNow = visitors.filter((v) => v.status === 'PENDING').map((v) => v.id);
+    if (pendingIdsNow.length > 0) {
+      setSeenPendingIds((prev) => {
+        const merged = Array.from(new Set([...prev, ...pendingIdsNow])).slice(-200);
+        if (merged.length !== prev.length || merged.some((id, idx) => id !== prev[idx])) {
+          try {
+            localStorage.setItem('swagat_guard_seen_pending_v1', JSON.stringify(merged));
+          } catch {
+            // ignore storage failure
+          }
+          return merged;
+        }
+        return prev;
+      });
+    }
+
+    const prevMap = prevStatusByIdRef.current;
+    const nextMap = new Map<string, VisitorStatus>();
+    for (const v of visitors) {
+      nextMap.set(v.id, v.status);
+    }
+    if (prevMap) {
+      const newlyApproved = visitors.find(
+        (v) => v.status === 'APPROVED' && prevMap.get(v.id) === 'PENDING'
+      );
+      if (newlyApproved) {
+        onShowToast(
+          `Host approved walk-in: ${newlyApproved.visitorName} (${newlyApproved.destination})`
+        );
+      }
+    }
+    prevStatusByIdRef.current = nextMap;
+  }, [visitors, onShowToast]);
+
+  const dismissApprovedBanner = (id: string) => {
+    setDismissedApprovedIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id].slice(-200);
+      try {
+        localStorage.setItem('swagat_guard_dismissed_approved_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage failure
+      }
+      return next;
+    });
+  };
+
+  const approvedWalkIns = visitors.filter(
+    (v) =>
+      v.status === 'APPROVED' &&
+      !dismissedApprovedIds.includes(v.id) &&
+      (v.entrySource === 'WALK_IN' ||
+        (v.entrySource !== 'PRE_APPROVED' && seenPendingIds.includes(v.id)))
+  );
 
   const categoryOptions = buildCategoryOptions(selectedZone === 'RESIDENTIAL');
   const zoneLabels = getZoneDirectoryLabels(directory, selectedZone);
@@ -109,33 +246,56 @@ export const GuardView: React.FC<GuardViewProps> = ({
     onOpenPassModal(match);
   };
 
-  const handleAiScan = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAiScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setAiScanning(true);
 
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-      try {
-        const dataUrl = String(ev.target?.result || '');
-        const base64Data = dataUrl.split(',')[1];
-        if (!base64Data) throw new Error('Could not read image.');
-        const result = await analyzeIdOrPlateApi(base64Data, file.type || 'image/jpeg');
-        if (result.name) setVisitorName(formatTitleCaseValue(result.name));
-        if (result.vehicle) setVisitorVehicle(result.vehicle.toUpperCase());
-        if (result.name || result.vehicle) {
-          onShowToast('ID / Plate details auto-filled by Gemini AI.');
-        } else {
-          onShowToast('No readable name or vehicle plate found in image.');
-        }
-      } catch (err) {
-        onShowToast(err instanceof Error ? err.message : 'Could not extract details from image.');
-      } finally {
-        setAiScanning(false);
+    try {
+      const { base64Data, mimeType } = await compressImageForScan(file);
+      const result = await analyzeIdOrPlateApi(base64Data, mimeType);
+      const filled: string[] = [];
+
+      if (result.name) {
+        setVisitorName(formatTitleCaseValue(result.name));
+        filled.push('Name');
       }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+      const cleanScannedPhone = normalizeIndianMobile(result.phone);
+      if (isValidIndianMobile(cleanScannedPhone)) {
+        setVisitorPhone(displayIndianMobile(cleanScannedPhone));
+        filled.push('Mobile');
+      }
+      if (result.vehicle) {
+        setVisitorVehicle(result.vehicle.toUpperCase());
+        filled.push('Vehicle');
+      }
+      if (result.idProof) {
+        setVisitorIdProof(result.idProof);
+        filled.push('ID Proof');
+      }
+      if (result.visitorType) {
+        const mappedType =
+          selectedZone === 'OFFICE' &&
+          (result.visitorType === 'Service / Vendor' || result.visitorType === 'Domestic Help')
+            ? 'Official Visitor'
+            : result.visitorType;
+        if (categoryOptions.some((c) => c.value === mappedType)) {
+          setVisitorType(mappedType);
+          filled.push('Category');
+        }
+      }
+
+      if (filled.length > 0) {
+        onShowToast(`AI Scan filled: ${filled.join(', ')}`);
+      } else {
+        onShowToast('No readable ID details or vehicle plate found in image.');
+      }
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Could not extract details from image.');
+    } finally {
+      setAiScanning(false);
+    }
   };
 
   const isPhoneOptional = visitorType === 'Delivery' || visitorType === 'Cab / Taxi';
@@ -190,6 +350,8 @@ export const GuardView: React.FC<GuardViewProps> = ({
         hostUids,
         hostEmails,
         vehicleNumber: visitorVehicle.trim().toUpperCase(),
+        idProof: visitorIdProof.trim().slice(0, 60),
+        entrySource: 'WALK_IN',
         passCode: String(Math.floor(1000 + Math.random() * 9000)),
         status: 'PENDING',
         createdAt: now,
@@ -198,6 +360,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
       setVisitorName('');
       setVisitorPhone('');
       setVisitorVehicle('');
+      setVisitorIdProof('');
       setDestinationSearch('');
       setSelectedDestination('');
       onShowToast(`Approval request sent to ${destination}`);
@@ -263,6 +426,11 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       {v.vehicleNumber && (
                         <p className="text-xs font-mono-tabular text-slate-500 mt-0.5">
                           Vehicle: {v.vehicleNumber}
+                        </p>
+                      )}
+                      {v.idProof && (
+                        <p className="text-xs font-mono-tabular text-indigo-700 mt-0.5">
+                          ID: {v.idProof}
                         </p>
                       )}
                     </div>
@@ -342,6 +510,93 @@ export const GuardView: React.FC<GuardViewProps> = ({
           </button>
         </div>
       </form>
+
+      {/* Host Approved Walk-In Requests (displayed below Pre-Approved Entry Code at top of Walk-in Visitor section) */}
+      {approvedWalkIns.length > 0 && (
+        <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-3.5 shadow-sm space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-900">
+                Host Approved Walk-In ({approvedWalkIns.length})
+              </h3>
+            </div>
+            <span className="text-[11px] font-bold text-emerald-700">Allow Entry</span>
+          </div>
+
+          <div className="space-y-2">
+            {approvedWalkIns.map((v) => {
+              const isOffice = v.zone === 'OFFICE';
+              return (
+                <div
+                  key={v.id}
+                  className="bg-white rounded-xl p-3 border border-emerald-200 shadow-xs space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1 font-bold ${
+                            isOffice ? 'text-blue-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {isOffice ? (
+                            <Building2 className="w-3.5 h-3.5" />
+                          ) : (
+                            <Home className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isOffice ? 'Office' : 'Residence'}</span>
+                        </span>
+                        <span>·</span>
+                        <span className="font-mono-tabular">{v.timeLabel}</span>
+                        <span>·</span>
+                        <span className="font-mono-tabular font-bold text-emerald-700">
+                          Pass {v.passCode}
+                        </span>
+                      </p>
+                      <h4 className="font-bold text-slate-900 text-sm mt-0.5">
+                        {v.visitorName}{' '}
+                        <span className="text-xs font-normal text-slate-500">
+                          ({v.visitorType})
+                        </span>
+                      </h4>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        Approved by: <strong>{v.destination}</strong>
+                      </p>
+                      {(v.vehicleNumber || v.idProof) && (
+                        <p className="text-xs font-mono-tabular text-slate-500 mt-0.5">
+                          {v.vehicleNumber ? `Vehicle: ${v.vehicleNumber}` : ''}
+                          {v.vehicleNumber && v.idProof ? ' · ' : ''}
+                          {v.idProof ? `ID: ${v.idProof}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenPassModal(v)}
+                      className="flex-1 min-h-[38px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>View Pass</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => dismissApprovedBanner(v.id)}
+                      className="flex-1 min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Allow & Clear</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* New Walk-In Visitor Check-In Card */}
       <form
@@ -495,6 +750,15 @@ export const GuardView: React.FC<GuardViewProps> = ({
             placeholder="Vehicle No. (Optional — e.g., WB 02 AB 1234)"
             aria-label="Vehicle Number"
             className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm uppercase font-mono-tabular placeholder:normal-case placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+          />
+          <input
+            type="text"
+            maxLength={60}
+            value={visitorIdProof}
+            onChange={(e) => setVisitorIdProof(e.target.value)}
+            placeholder="ID Proof (Optional — masked last 4 digits)"
+            aria-label="ID Proof"
+            className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono-tabular placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
           />
         </div>
 

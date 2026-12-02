@@ -3,10 +3,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Bell,
+  Building2,
   CheckCircle2,
   Copy,
   Download,
   History,
+  Home,
   Maximize2,
   QrCode,
   RefreshCw,
@@ -20,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type {
+  AccessZone,
   ConfirmDialogConfig,
   DirectoryEntry,
   UserSession,
@@ -30,6 +33,8 @@ import {
   buildCategoryOptions,
   canHostViewVisitor,
   displayIndianMobile,
+  extractUnitName,
+  formatDirectoryLabel,
   formatTime,
   formatTitleCaseValue,
   isPrimaryHostOfFlat,
@@ -95,6 +100,7 @@ export const HostView: React.FC<HostViewProps> = ({
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestType, setGuestType] = useState('Personal Guest');
+  const [preApproveZone, setPreApproveZone] = useState<AccessZone>('RESIDENTIAL');
   const [guestNote, setGuestNote] = useState('');
   const [generatedOtp, setGeneratedOtp] = useState('');
   const [lastGuestName, setLastGuestName] = useState('');
@@ -157,13 +163,48 @@ export const HostView: React.FC<HostViewProps> = ({
     );
   };
 
-  const hasHouseAccess = Boolean(
-    session?.allowedUnits?.some(
-      (u) =>
-        u.toLowerCase().startsWith('flat') ||
-        directory.some((d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, u))
-    )
-  );
+  const myHostEntries = session
+    ? directory.filter(
+        (d) =>
+          (d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL') &&
+          isSameDirectoryUser(d, session)
+      )
+    : [];
+  const officeEntries = myHostEntries.filter((d) => d.zone === 'OFFICE');
+  const residentialEntries = myHostEntries.filter((d) => d.zone === 'RESIDENTIAL');
+
+  const officeLabels =
+    officeEntries.length > 0
+      ? officeEntries.map(formatDirectoryLabel)
+      : (session?.allowedUnits || []).filter(
+          (u) =>
+            !u.toLowerCase().startsWith('flat') &&
+            !directory.some((d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, u))
+        );
+  const residentialLabels =
+    residentialEntries.length > 0
+      ? residentialEntries.map(formatDirectoryLabel)
+      : (session?.allowedUnits || []).filter(
+          (u) =>
+            u.toLowerCase().startsWith('flat') ||
+            directory.some((d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, u))
+        );
+
+  const hasOfficeAccess = officeLabels.length > 0;
+  const hasHouseAccess = residentialLabels.length > 0;
+  const isDualHost = hasOfficeAccess && hasHouseAccess;
+  const isFamilyOnly =
+    !hasOfficeAccess &&
+    residentialEntries.length > 0 &&
+    residentialEntries.every((d) => d.isFamilyMember === true);
+
+  const hostRoleLabel = isDualHost
+    ? 'Office with Residence'
+    : isFamilyOnly
+      ? 'Family Member'
+      : hasHouseAccess
+        ? 'Resident Host'
+        : 'Office Host';
 
   const categoryOptions = buildCategoryOptions(hasHouseAccess);
 
@@ -174,14 +215,9 @@ export const HostView: React.FC<HostViewProps> = ({
   const historyVisitors = unitVisitors.filter((v) => v.status !== 'PENDING');
 
   const activeResidentialUnit = (() => {
-    const resUnit = session?.allowedUnits?.find(
-      (u) =>
-        u.toLowerCase().startsWith('flat') ||
-        directory.some((d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, u))
-    );
+    const resUnit = residentialLabels[0];
     if (resUnit) {
-      const idx = resUnit.indexOf(' - ');
-      return idx !== -1 ? resUnit.slice(0, idx).trim() : resUnit.trim();
+      return extractUnitName(resUnit);
     }
     return '';
   })();
@@ -200,6 +236,39 @@ export const HostView: React.FC<HostViewProps> = ({
     return isPrimaryHostOfFlat(me, flatMembers, directory);
   })();
 
+  useEffect(() => {
+    if (hasOfficeAccess && !hasHouseAccess) {
+      setPreApproveZone('OFFICE');
+    } else if (hasHouseAccess && !hasOfficeAccess) {
+      setPreApproveZone('RESIDENTIAL');
+    }
+  }, [hasOfficeAccess, hasHouseAccess]);
+
+  const getSelectedDestination = (): { zone: AccessZone; destination: string } => {
+    if (isDualHost) {
+      if (preApproveZone === 'OFFICE') {
+        return {
+          zone: 'OFFICE',
+          destination: officeLabels[0] || resolveHostDestinationForCategory(guestType, session, directory),
+        };
+      }
+      return {
+        zone: 'RESIDENTIAL',
+        destination:
+          residentialLabels[0] || resolveHostDestinationForCategory(guestType, session, directory),
+      };
+    }
+    const fallbackDest = resolveHostDestinationForCategory(guestType, session, directory);
+    const isRes =
+      hasHouseAccess ||
+      fallbackDest.toLowerCase().startsWith('flat') ||
+      directory.some((d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, fallbackDest));
+    return {
+      zone: isRes ? 'RESIDENTIAL' : 'OFFICE',
+      destination: fallbackDest,
+    };
+  };
+
   const handleGeneratePass = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = guestName.trim();
@@ -213,15 +282,7 @@ export const HostView: React.FC<HostViewProps> = ({
       return;
     }
 
-    const destination = resolveHostDestinationForCategory(
-      guestType,
-      session,
-      directory
-    );
-    const isRes =
-      destination.toLowerCase().startsWith('flat') ||
-      directory.some((d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, destination));
-    const zone = isRes ? 'RESIDENTIAL' : 'OFFICE';
+    const { zone, destination } = getSelectedDestination();
     const otp = String(Math.floor(1000 + Math.random() * 9000));
     const now = Date.now();
     const timeLabel = formatTime(now);
@@ -253,6 +314,7 @@ export const HostView: React.FC<HostViewProps> = ({
       hostUids,
       hostEmails,
       vehicleNumber: '',
+      entrySource: 'PRE_APPROVED',
       passCode: otp,
       status: 'PRE_APPROVED',
       createdAt: now,
@@ -360,11 +422,7 @@ export const HostView: React.FC<HostViewProps> = ({
 
   const handleDraftAiInvite = async () => {
     setDraftingInvite(true);
-    const destination = resolveHostDestinationForCategory(
-      guestType,
-      session,
-      directory
-    );
+    const { destination } = getSelectedDestination();
     try {
       const res = await draftAiInviteApi({
         guestName: guestName.trim() || lastGuestName || 'Guest',
@@ -485,9 +543,19 @@ export const HostView: React.FC<HostViewProps> = ({
                         {v.visitorName}{' '}
                         <span className="font-normal text-slate-400">({v.visitorType})</span>
                       </p>
-                      <p className="text-slate-500 break-words mt-0.5">
-                        {v.destination} · <span className="font-mono-tabular">{v.timeLabel}</span>
+                      <p className="text-slate-500 break-words mt-0.5 flex items-center gap-1 flex-wrap">
+                        {v.zone === 'OFFICE' ? (
+                          <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        ) : (
+                          <Home className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        )}
+                        <span>{v.destination}</span>
+                        <span>·</span>
+                        <span className="font-mono-tabular">{v.timeLabel}</span>
                       </p>
+                      {v.idProof && (
+                        <p className="text-indigo-700 font-mono-tabular mt-0.5">ID: {v.idProof}</p>
+                      )}
                     </div>
                     <span className="font-bold text-[11px] text-slate-700 shrink-0">
                       {v.status.replace('_', ' ')}
@@ -690,6 +758,32 @@ export const HostView: React.FC<HostViewProps> = ({
 
   return (
     <section className="space-y-4 max-w-2xl mx-auto w-full">
+      {/* Host Role & Assigned Unit Strip */}
+      {session && (
+        <div className="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200/80 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-bold text-slate-900 truncate">{session.name}</p>
+            <span className="text-xs font-bold text-indigo-700 shrink-0">{hostRoleLabel}</span>
+          </div>
+          {(hasOfficeAccess || hasHouseAccess) && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1.5 border-t border-slate-100 text-xs">
+              {hasOfficeAccess && (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-blue-800">
+                  <Building2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span>{officeLabels.map(extractUnitName).join(', ')}</span>
+                </span>
+              )}
+              {hasHouseAccess && (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-800">
+                  <Home className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>{residentialLabels.map(extractUnitName).join(', ')}</span>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Gate Bell Sound & Lock-Screen Alerts Banner */}
       <div className="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200/80 space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -787,8 +881,22 @@ export const HostView: React.FC<HostViewProps> = ({
               className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-sm space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="text-xs font-bold text-amber-900">Waiting for Approval</span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-amber-900">Waiting for Approval</span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-bold ${
+                        v.zone === 'OFFICE' ? 'text-blue-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {v.zone === 'OFFICE' ? (
+                        <Building2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Home className="w-3.5 h-3.5" />
+                      )}
+                      <span>{v.zone === 'OFFICE' ? 'Office' : 'Residence'}</span>
+                    </span>
+                  </div>
                   <h4 className="font-bold text-slate-900 text-base mt-0.5">{v.visitorName}</h4>
                   <p className="text-xs text-slate-600">
                     {v.visitorType} · <span className="font-mono-tabular">{displayIndianMobile(v.visitorPhone)}</span>
@@ -796,8 +904,13 @@ export const HostView: React.FC<HostViewProps> = ({
                   <p className="text-xs font-semibold text-slate-700 mt-0.5">
                     For: {v.destination}
                   </p>
+                  {v.idProof && (
+                    <p className="text-xs font-mono-tabular text-indigo-800 mt-0.5">
+                      ID: {v.idProof}
+                    </p>
+                  )}
                 </div>
-                <span className="text-xs font-bold font-mono-tabular text-slate-500">
+                <span className="text-xs font-bold font-mono-tabular text-slate-500 shrink-0">
                   {v.timeLabel}
                 </span>
               </div>
@@ -852,7 +965,17 @@ export const HostView: React.FC<HostViewProps> = ({
           />
           <select
             value={guestType}
-            onChange={(e) => setGuestType(e.target.value)}
+            onChange={(e) => {
+              const nextType = e.target.value;
+              setGuestType(nextType);
+              if (isDualHost) {
+                if (nextType === 'Official Visitor') {
+                  setPreApproveZone('OFFICE');
+                } else {
+                  setPreApproveZone('RESIDENTIAL');
+                }
+              }
+            }}
             aria-label="Pre-approved Guest Category"
             className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white"
           >
@@ -862,6 +985,41 @@ export const HostView: React.FC<HostViewProps> = ({
               </option>
             ))}
           </select>
+
+          {isDualHost && (
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Guest Destination Zone">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreApproveZone('OFFICE');
+                  if (guestType === 'Domestic Help' || guestType === 'Service / Vendor') {
+                    setGuestType('Official Visitor');
+                  }
+                }}
+                className={`min-h-[42px] px-3 py-2 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  preApproveZone === 'OFFICE'
+                    ? 'border-blue-600 bg-blue-50 text-blue-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{extractUnitName(officeLabels[0] || 'Office')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreApproveZone('RESIDENTIAL')}
+                className={`min-h-[42px] px-3 py-2 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                  preApproveZone === 'RESIDENTIAL'
+                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-white'
+                }`}
+              >
+                <Home className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{extractUnitName(residentialLabels[0] || 'Residence')}</span>
+              </button>
+            </div>
+          )}
+
           <input
             type="text"
             value={guestNote}

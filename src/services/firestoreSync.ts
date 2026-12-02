@@ -307,6 +307,9 @@ export async function ensureAndResolveFirebaseUser(user: User): Promise<Resolved
 }
 
 export async function seedInitialFirestoreIfNeeded(user: User): Promise<void> {
+  const settingsSnap = await getDoc(doc(db, 'settings', 'campus')).catch(() => null);
+  if (settingsSnap?.exists()) return;
+
   const dirSnap = await getDocs(collection(db, 'directory')).catch((err) =>
     handleFirestoreError(err, OperationType.LIST, 'directory')
   );
@@ -676,6 +679,10 @@ export function subscribeFirestoreCampusState(
                 hostEmails: Array.isArray(data.hostEmails) ? data.hostEmails.map(String) : undefined,
                 createdByUid: data.createdByUid ? String(data.createdByUid) : '',
                 vehicleNumber: String(data.vehicleNumber || ''),
+                idProof: data.idProof ? String(data.idProof) : '',
+                ...(data.entrySource === 'WALK_IN' || data.entrySource === 'PRE_APPROVED'
+                  ? { entrySource: data.entrySource as 'WALK_IN' | 'PRE_APPROVED' }
+                  : {}),
                 passCode: String(data.passCode || ''),
                 status: (data.status || 'PENDING') as VisitorStatus,
                 createdAt: toMillis(data.createdAt),
@@ -705,6 +712,10 @@ export function subscribeFirestoreCampusState(
           hostEmails: Array.isArray(data.hostEmails) ? data.hostEmails.map(String) : undefined,
           createdByUid: data.createdByUid ? String(data.createdByUid) : '',
           vehicleNumber: String(data.vehicleNumber || ''),
+          idProof: data.idProof ? String(data.idProof) : '',
+          ...(data.entrySource === 'WALK_IN' || data.entrySource === 'PRE_APPROVED'
+            ? { entrySource: data.entrySource as 'WALK_IN' | 'PRE_APPROVED' }
+            : {}),
           passCode: String(data.passCode || ''),
           status: (data.status || 'PENDING') as VisitorStatus,
           createdAt: toMillis(data.createdAt),
@@ -787,6 +798,11 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
       ).slice(0, 20)
     : undefined;
 
+  const cleanIdProof = String(record.idProof || '').trim().slice(0, 60);
+  const cleanEntrySource =
+    record.entrySource === 'WALK_IN' || record.entrySource === 'PRE_APPROVED'
+      ? record.entrySource
+      : undefined;
   const payload: Record<string, unknown> = {
     visitorName: String(record.visitorName).trim().slice(0, 100),
     visitorPhone: String(record.visitorPhone || 'Pre-Approved').trim().slice(0, 30),
@@ -797,6 +813,8 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
     hostUid: String(record.hostUid || uid).slice(0, 128),
     createdByUid: uid,
     vehicleNumber: String(record.vehicleNumber || '').trim().toUpperCase().slice(0, 30),
+    ...(cleanIdProof ? { idProof: cleanIdProof } : {}),
+    ...(cleanEntrySource ? { entrySource: cleanEntrySource } : {}),
     passCode: String(record.passCode || Math.floor(1000 + Math.random() * 9000)).slice(0, 8),
     status: record.status || 'PENDING',
     timeLabel: String(record.timeLabel || formatTime(now)).slice(0, 30),
@@ -828,6 +846,8 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
     hostEmails: hostEmailsList,
     createdByUid: uid,
     vehicleNumber: String(payload.vehicleNumber),
+    ...(cleanIdProof ? { idProof: cleanIdProof } : {}),
+    ...(cleanEntrySource ? { entrySource: cleanEntrySource } : {}),
     passCode: String(payload.passCode),
     status: payload.status as VisitorStatus,
     createdAt: now,
@@ -1125,3 +1145,65 @@ export async function fsUpdateCampusSettings(
     handleFirestoreError(err, OperationType.WRITE, 'settings/campus');
   }
 }
+
+export async function fsDeleteAllTestData(currentSuperAdminUid?: string): Promise<number> {
+  const email = (auth.currentUser?.email || '').trim().toLowerCase();
+  if (email !== SUPERADMIN_EMAIL) {
+    throw new Error(`Only Super Admin (${SUPERADMIN_EMAIL}) can delete all campus data.`);
+  }
+
+  const collectionsToWipe = [
+    'visitors',
+    'directory',
+    'destinations',
+    'housingUnits',
+    'approvedAdmins',
+    'guards',
+    'admins',
+    'users',
+  ] as const;
+
+  const refsToDelete: Array<ReturnType<typeof doc>> = [];
+
+  for (const colName of collectionsToWipe) {
+    const snap = await getDocs(collection(db, colName)).catch((err) =>
+      handleFirestoreError(err, OperationType.LIST, colName)
+    );
+    for (const d of snap.docs) {
+      if (colName === 'directory' && d.data().zone === 'SUPERADMIN') continue;
+      if (colName === 'users' && currentSuperAdminUid && d.id === currentSuperAdminUid) continue;
+      refsToDelete.push(d.ref);
+    }
+  }
+
+  // Commit deletions in safe Firestore batch chunks (max 500 ops per batch)
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < refsToDelete.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    for (const ref of refsToDelete.slice(i, i + CHUNK_SIZE)) {
+      batch.delete(ref);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'resetAllTestData');
+    }
+  }
+
+  // Keep settings/campus present with clean defaults so seedInitialFirestoreIfNeeded does not re-seed demo data
+  try {
+    await setDoc(doc(db, 'settings', 'campus'), {
+      enabled: false,
+      lat: null,
+      lng: null,
+      radiusMeters: 100,
+      logoDataUrl: '',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'settings/campus');
+  }
+
+  return refsToDelete.length;
+}
+

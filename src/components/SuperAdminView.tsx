@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   ChevronDown,
   ChevronUp,
@@ -24,6 +25,7 @@ interface SuperAdminViewProps {
   onDeleteAdmin: (id: string) => Promise<void>;
   onUpdateLogo: (dataUrl: string) => Promise<void>;
   onUpdateGeofence: (geo: GeofenceConfig) => Promise<void>;
+  onDeleteAllData: () => Promise<void>;
   onRequestConfirm: (cfg: ConfirmDialogConfig) => void;
   onShowToast: (msg: string) => void;
 }
@@ -39,6 +41,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   onDeleteAdmin,
   onUpdateLogo,
   onUpdateGeofence,
+  onDeleteAllData,
   onRequestConfirm,
   onShowToast,
 }) => {
@@ -47,6 +50,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   const [newEmail, setNewEmail] = useState('');
   const [emailError, setEmailError] = useState('');
   const [addingAdmin, setAddingAdmin] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -57,6 +61,12 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   const [lngInput, setLngInput] = useState(geofence.lng !== null ? String(geofence.lng) : '');
   const [radiusInput, setRadiusInput] = useState(String(geofence.radiusMeters || 100));
   const [capturingGps, setCapturingGps] = useState(false);
+
+  useEffect(() => {
+    setLatInput(geofence.lat !== null ? String(geofence.lat) : '');
+    setLngInput(geofence.lng !== null ? String(geofence.lng) : '');
+    setRadiusInput(String(geofence.radiusMeters || 100));
+  }, [geofence.lat, geofence.lng, geofence.radiusMeters]);
 
   const admins = directory.filter((d) => d.zone === 'ADMIN' && Boolean(d.email));
 
@@ -556,6 +566,51 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Delete All Test Data */}
+      <div className="bg-rose-50/70 rounded-2xl p-4 shadow-sm border border-rose-200 space-y-3">
+        <div className="flex items-start gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-4 h-4" />
+          </div>
+          <div className="space-y-0.5">
+            <h3 className="font-bold text-rose-950 text-sm">Reset Campus Data</h3>
+            <p className="text-xs text-rose-800/90 leading-relaxed">
+              Clear all test visitor logs, users, housing units, guards, approved admins, logo,
+              and geofence before going live.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={deletingAll}
+          onClick={() =>
+            onRequestConfirm({
+              title: 'Delete All Data?',
+              message:
+                'This permanently deletes all visitor logs, staff, residents, family members, guards, housing units, approved admins, logo, and geofence settings. Super Admin access (director@spmniwas.in) stays active and demo data will not be restored.',
+              confirmLabel: 'Delete All Data',
+              onConfirm: async () => {
+                setDeletingAll(true);
+                try {
+                  await onDeleteAllData();
+                  setOpenSection('none');
+                } catch (err) {
+                  onShowToast(
+                    err instanceof Error ? err.message : 'Could not delete all campus data.'
+                  );
+                } finally {
+                  setDeletingAll(false);
+                }
+              },
+            })
+          }
+          className="w-full min-h-[46px] bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2"
+        >
+          <Trash2 className="w-4 h-4" />
+          <span>{deletingAll ? 'Deleting All Data...' : 'Delete All Data'}</span>
+        </button>
+      </div>
     </section>
   );
 };

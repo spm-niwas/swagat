@@ -132,11 +132,29 @@ export function updateGeofenceApi(geofence: GeofenceConfig): Promise<GeofenceCon
   });
 }
 
+export function deleteAllTestDataApi(): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>('/api/admin/reset-all', {
+    method: 'DELETE',
+  });
+}
+
 export function analyzeIdOrPlateApi(
   base64Data: string,
   mimeType: string
-): Promise<{ name: string; vehicle: string }> {
-  return requestJson<{ name: string; vehicle: string }>('/api/gemini/ocr', {
+): Promise<{
+  name: string;
+  phone: string;
+  vehicle: string;
+  visitorType: string;
+  idProof: string;
+}> {
+  return requestJson<{
+    name: string;
+    phone: string;
+    vehicle: string;
+    visitorType: string;
+    idProof: string;
+  }>('/api/gemini/ocr', {
     method: 'POST',
     body: JSON.stringify({ base64Data, mimeType }),
   });

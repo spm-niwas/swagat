@@ -36,6 +36,8 @@ export interface VisitorRecord {
   hostEmails?: string[];
   createdByUid?: string;
   vehicleNumber: string;
+  idProof?: string;
+  entrySource?: 'WALK_IN' | 'PRE_APPROVED';
   passCode: string;
   status: VisitorStatus;
   createdAt: number;

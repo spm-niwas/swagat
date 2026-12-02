@@ -118,6 +118,8 @@
         "hostEmails": { "type": "array" },
         "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "vehicleNumber": { "type": "string", "maxLength": 30 },
+        "idProof": { "type": "string", "maxLength": 60 },
+        "entrySource": { "type": "string", "enum": ["WALK_IN", "PRE_APPROVED"] },
         "passCode": { "type": "string", "minLength": 4, "maxLength": 8 },
         "status": { "type": "string", "enum": ["PENDING", "PRE_APPROVED", "APPROVED", "DENIED", "CHECKED_OUT"] },
         "timeLabel": { "type": "string", "minLength": 1, "maxLength": 30 },

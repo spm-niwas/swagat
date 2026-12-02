@@ -153,7 +153,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'visitorName', 'visitorPhone', 'visitorType', 'zone',
           'destination', 'hostPhone', 'hostUid', 'hostUids', 'hostEmails', 'createdByUid',
-          'vehicleNumber', 'passCode', 'status', 'timeLabel',
+          'vehicleNumber', 'idProof', 'entrySource', 'passCode', 'status', 'timeLabel',
           'createdAt', 'updatedAt'
         ]) &&
         data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 100 &&
@@ -167,6 +167,8 @@ service cloud.firestore {
         (!('hostEmails' in data) || (data.hostEmails is list && data.hostEmails.size() <= 20 && (data.hostEmails.size() == 0 || (data.hostEmails[0] is string && data.hostEmails[0].size() <= 120)))) &&
         isValidId(data.createdByUid) &&
         (!('vehicleNumber' in data) || (data.vehicleNumber is string && data.vehicleNumber.size() <= 30)) &&
+        (!('idProof' in data) || (data.idProof is string && data.idProof.size() <= 60)) &&
+        (!('entrySource' in data) || data.entrySource in ['WALK_IN', 'PRE_APPROVED']) &&
         data.passCode is string && data.passCode.size() >= 4 && data.passCode.size() <= 8 &&
         data.status in ['PENDING', 'PRE_APPROVED', 'APPROVED', 'DENIED', 'CHECKED_OUT'] &&
         data.timeLabel is string && data.timeLabel.size() >= 1 && data.timeLabel.size() <= 30 &&

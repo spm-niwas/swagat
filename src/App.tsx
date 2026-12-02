@@ -29,6 +29,7 @@ import {
   addHousingUnitsApi,
   createDirectoryEntriesApi,
   createVisitor,
+  deleteAllTestDataApi,
   deleteDirectoryByUserApi,
   deleteDirectoryEntryApi,
   deleteHousingUnitApi,
@@ -46,6 +47,7 @@ import {
   fsAddHousingUnits,
   fsCreateDirectoryEntries,
   fsCreateVisitor,
+  fsDeleteAllTestData,
   fsDeleteDirectoryByUser,
   fsDeleteDirectoryEntry,
   fsDeleteHousingUnit,
@@ -706,6 +708,30 @@ export default function App() {
     }
   };
 
+  const handleDeleteAllData = async () => {
+    if (isCloudMode) {
+      await fsDeleteAllTestData(firebaseUser?.uid);
+    } else {
+      await deleteAllTestDataApi();
+    }
+    setVisitors([]);
+    setDirectory([]);
+    setHousingUnits([]);
+    setLogoDataUrl('');
+    setGeofence({ enabled: false, lat: null, lng: null, radiusMeters: 100 });
+    knownPendingIdsRef.current = null;
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            allowedUnits: [],
+            availableRoles: prev.role === 'superadmin' ? ['superadmin'] : prev.availableRoles,
+          }
+        : prev
+    );
+    showToast('All test data deleted. Campus is ready for production!');
+  };
+
   const handleTagHostToHousingUnit = async (hostEmail: string, unit: string) => {
     const cleanEmail = hostEmail.trim().toLowerCase();
     if (!cleanEmail || !unit) return;
@@ -935,6 +961,7 @@ export default function App() {
                 }}
                 onUpdateLogo={saveUpdateLogo}
                 onUpdateGeofence={saveUpdateGeofence}
+                onDeleteAllData={handleDeleteAllData}
                 onRequestConfirm={setConfirmConfig}
                 onShowToast={showToast}
               />
