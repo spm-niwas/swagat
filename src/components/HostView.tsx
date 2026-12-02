@@ -1150,7 +1150,7 @@ export const HostView: React.FC<HostViewProps> = ({
                 }`}
               >
                 <Building2 className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{extractUnitName(officeLabels[0] || 'Office')}</span>
+                <span className="truncate">Office</span>
               </button>
               <button
                 type="button"
