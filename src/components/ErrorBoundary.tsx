@@ -31,19 +31,23 @@ export class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white rounded-3xl p-6 shadow-xl border border-slate-200 space-y-4 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+        <div className="min-h-screen bg-slate-100 dark:bg-slate-950 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-xl border border-slate-200 dark:border-slate-800 space-y-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div className="space-y-1">
-              <h2 className="font-bold text-slate-900 text-lg">Something went wrong</h2>
-              <p className="text-xs text-slate-600 break-words">{this.state.message}</p>
+              <h2 className="font-bold text-slate-900 dark:text-slate-100 text-lg">
+                Something went wrong
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 break-words">
+                {this.state.message}
+              </p>
             </div>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="w-full min-h-[44px] bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold py-2.5 px-4 rounded-xl inline-flex items-center justify-center gap-2 transition"
+              className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2.5 px-4 rounded-xl inline-flex items-center justify-center gap-2 transition"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Reload App</span>

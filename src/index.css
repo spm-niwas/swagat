@@ -1,9 +1,23 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
 
 @layer base {
   html {
     font-size: 16px;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #f1f5f9;
+    color: #0f172a;
+  }
+
+  html.dark {
+    background-color: #020617;
+    color: #f8fafc;
   }
 
   body {
@@ -14,12 +28,12 @@
 }
 
 .font-swagat {
-  font-family: 'Cinzel Decorative', Georgia, serif;
-  letter-spacing: 0.04em;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.02em;
 }
 
 .font-mono-tabular {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   font-variant-numeric: tabular-nums;
 }
 

@@ -80,12 +80,12 @@ export const MobileInput: React.FC<MobileInputProps> = ({
         aria-label={ariaLabel}
         aria-invalid={Boolean(activeError)}
         className={`${className} ${
-          activeError ? '!border-rose-400 focus:!ring-rose-500' : ''
+          activeError ? '!border-rose-400 dark:!border-rose-500 focus:!ring-rose-500' : ''
         }`.trim()}
       />
       {activeError && (
         <p
-          className={`text-[11px] font-semibold text-rose-600 px-1 ${
+          className={`text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1 ${
             errorAlign === 'center' ? 'text-center' : 'text-left'
           } ${errorClassName}`.trim()}
         >

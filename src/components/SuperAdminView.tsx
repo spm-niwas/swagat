@@ -225,42 +225,46 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   return (
     <section className="space-y-4 max-w-2xl mx-auto w-full">
       {/* Super Admin Identity Header */}
-      <div className="bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-white rounded-2xl p-4 shadow-lg border border-indigo-500/30 space-y-2">
+      <div className="bg-blue-600 dark:bg-slate-900 text-white rounded-2xl p-4 shadow-sm border border-blue-700 dark:border-slate-800 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
             <Crown className="w-4 h-4" />
             <span>Super Admin</span>
           </span>
-          <span className="text-xs font-bold font-mono-tabular text-emerald-300">
+          <span className="text-xs font-bold font-mono-tabular text-blue-100 dark:text-emerald-400">
             {admins.length} {admins.length === 1 ? 'Admin' : 'Admins'}
           </span>
         </div>
         <div>
           <h2 className="text-lg font-bold text-white">Super Admin Management</h2>
-          <p className="text-xs text-slate-300 mt-0.5">Bound Account: director@spmniwas.in</p>
+          <p className="text-xs text-blue-100 dark:text-slate-400 mt-0.5">
+            Bound Account: director@spmniwas.in
+          </p>
         </div>
       </div>
 
       {/* Approved Admins List */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3">
-        <h3 className="font-bold text-slate-900 text-base">Approved Admins</h3>
-        <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
+        <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">Approved Admins</h3>
+        <div className="divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
           {admins.length === 0 ? (
-            <div className="p-4 text-center text-xs text-slate-400">
+            <div className="p-4 text-center text-xs text-slate-500 dark:text-slate-400">
               No Approved Admins yet. Tap Add Admin below to create one.
             </div>
           ) : (
             admins.map((a) =>
               editingId === a.id ? (
-                <div key={a.id} className="p-4 bg-indigo-50/40 space-y-2.5 text-sm">
-                  <p className="text-xs font-bold text-indigo-800">Edit Admin Details</p>
+                <div key={a.id} className="p-4 bg-blue-50/60 dark:bg-blue-950/30 space-y-2.5 text-sm">
+                  <p className="text-xs font-bold text-blue-800 dark:text-blue-300">
+                    Edit Admin Details
+                  </p>
                   <input
                     type="text"
                     value={editName}
                     onChange={(e) => setEditName(formatTitleCaseValue(e.target.value))}
                     placeholder="Name *"
                     aria-label="Admin Name"
-                    className="w-full min-h-[42px] bg-white border border-indigo-200 rounded-xl px-3.5 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full min-h-[42px] bg-white dark:bg-slate-900 border border-blue-200 dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <div className="space-y-1">
                     <input
@@ -273,21 +277,23 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                       placeholder="Google ID * (Gmail, Googlemail, or Google domain)"
                       aria-label="Admin Google ID"
                       aria-invalid={Boolean(editEmailError)}
-                      className={`w-full min-h-[42px] bg-white border rounded-xl px-3.5 py-2 text-sm font-medium focus:outline-none focus:ring-2 ${
+                      className={`w-full min-h-[42px] bg-white dark:bg-slate-900 border rounded-xl px-3.5 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 ${
                         editEmailError
                           ? 'border-rose-400 focus:ring-rose-500'
-                          : 'border-indigo-200 focus:ring-indigo-500'
+                          : 'border-blue-200 dark:border-slate-700 focus:ring-blue-500'
                       }`}
                     />
                     {editEmailError && (
-                      <p className="text-[11px] font-semibold text-rose-600 px-1">{editEmailError}</p>
+                      <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1">
+                        {editEmailError}
+                      </p>
                     )}
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => handleSaveEdit(a.id)}
-                      className="min-h-[40px] py-2 px-3 rounded-xl bg-indigo-900 hover:bg-indigo-950 text-white text-xs font-bold transition"
+                      className="min-h-[40px] py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition"
                     >
                       Save
                     </button>
@@ -297,19 +303,23 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                         setEditingId(null);
                         setEditEmailError('');
                       }}
-                      className="min-h-[40px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                      className="min-h-[40px] py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition"
                     >
                       Cancel
                     </button>
                   </div>
                 </div>
               ) : (
-                <div key={a.id} className="p-4 bg-white space-y-3 text-sm">
+                <div key={a.id} className="p-4 bg-white dark:bg-slate-900 space-y-3 text-sm">
                   <div className="space-y-0.5">
-                    <p className="font-bold text-base text-slate-900 break-words">{a.name}</p>
-                    <p className="text-xs font-medium text-indigo-700 break-all">{a.email}</p>
+                    <p className="font-bold text-base text-slate-900 dark:text-slate-100 break-words">
+                      {a.name}
+                    </p>
+                    <p className="text-xs font-medium text-blue-700 dark:text-blue-400 break-all">
+                      {a.email}
+                    </p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-100">
+                  <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => {
@@ -318,7 +328,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                         setEditEmail(a.email || '');
                         setEditEmailError('');
                       }}
-                      className="min-h-[40px] py-2 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold transition inline-flex items-center justify-center gap-1"
+                      className="min-h-[40px] py-2 px-2 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold transition inline-flex items-center justify-center gap-1"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>Edit</span>
@@ -332,7 +342,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                           onConfirm: () => onDeleteAdmin(a.id),
                         })
                       }
-                      className="min-h-[40px] py-2 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition inline-flex items-center justify-center gap-1"
+                      className="min-h-[40px] py-2 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition inline-flex items-center justify-center gap-1"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Delete</span>
@@ -349,31 +359,35 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
       <button
         type="button"
         onClick={() => setOpenSection((prev) => (prev === 'add' ? 'none' : 'add'))}
-        className="w-full min-h-[52px] bg-white hover:bg-slate-50 text-slate-900 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200/80 flex items-center justify-between transition"
+        className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
       >
         <span className="flex items-center gap-2.5">
-          <UserPlus className="w-4 h-4 text-indigo-700" />
+          <UserPlus className="w-4 h-4 text-blue-600 dark:text-blue-400" />
           <span>Add Admin</span>
         </span>
-        {openSection === 'add' ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+        {openSection === 'add' ? (
+          <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+        ) : (
+          <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+        )}
       </button>
 
       {openSection === 'add' && (
         <form
           onSubmit={handleAddAdminSubmit}
-          className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3.5"
+          className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3.5"
         >
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-bold text-slate-900 text-base">Add Admin</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">Add Admin</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Gmail, Googlemail, or Google custom domain IDs only
               </p>
             </div>
             <button
               type="button"
               onClick={() => setOpenSection('none')}
-              className="p-2 rounded-xl bg-slate-100 text-slate-600"
+              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
             >
               <X className="w-4 h-4" />
             </button>
@@ -385,7 +399,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
               onChange={(e) => setNewName(formatTitleCaseValue(e.target.value))}
               placeholder="Name *"
               aria-label="Admin Name"
-              className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
             <div className="space-y-1">
               <input
@@ -398,20 +412,22 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                 placeholder="Google ID * (Gmail, Googlemail, or Google domain)"
                 aria-label="Google ID"
                 aria-invalid={Boolean(emailError)}
-                className={`w-full min-h-[44px] bg-slate-50 border rounded-xl px-3.5 py-2.5 text-sm font-medium placeholder:font-normal focus:outline-none focus:ring-2 ${
+                className={`w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 placeholder:font-normal focus:outline-none focus:ring-2 ${
                   emailError
                     ? 'border-rose-400 focus:ring-rose-500'
-                    : 'border-slate-200 focus:ring-indigo-500'
+                    : 'border-slate-200 dark:border-slate-700 focus:ring-blue-500'
                 }`}
               />
               {emailError && (
-                <p className="text-[11px] font-semibold text-rose-600 px-1">{emailError}</p>
+                <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1">
+                  {emailError}
+                </p>
               )}
             </div>
             <button
               type="submit"
               disabled={addingAdmin}
-              className="w-full min-h-[46px] bg-indigo-900 hover:bg-indigo-950 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-md transition"
+              className="w-full min-h-[46px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-xs transition"
             >
               {addingAdmin ? 'Adding Admin...' : 'Add Admin'}
             </button>
@@ -423,37 +439,45 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
       <button
         type="button"
         onClick={() => setOpenSection((prev) => (prev === 'logo' ? 'none' : 'logo'))}
-        className="w-full min-h-[52px] bg-white hover:bg-slate-50 text-slate-900 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200/80 flex items-center justify-between transition"
+        className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
       >
         <span className="flex items-center gap-2.5">
-          <Building2 className="w-4 h-4 text-slate-700" />
+          <Building2 className="w-4 h-4 text-slate-700 dark:text-slate-300" />
           <span>Institute Logo</span>
         </span>
-        {openSection === 'logo' ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+        {openSection === 'logo' ? (
+          <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+        ) : (
+          <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+        )}
       </button>
 
       {openSection === 'logo' && (
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-slate-500">Shown at the center of the Swagat welcome screen</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Shown at the center of the Swagat welcome screen
+            </p>
             <button
               type="button"
               onClick={() => setOpenSection('none')}
-              className="p-2 rounded-xl bg-slate-100 text-slate-600 shrink-0"
+              className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
           <div className="flex items-center gap-3">
-            <div className="w-16 h-16 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 flex items-center justify-center overflow-hidden shrink-0">
+            <div className="w-16 h-16 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
               {logoDataUrl ? (
                 <img src={logoDataUrl} alt="Institute Logo" className="w-full h-full object-contain p-1 bg-white" />
               ) : (
-                <span className="text-xs font-bold text-slate-400 text-center px-1">No Logo</span>
+                <span className="text-xs font-bold text-slate-400 dark:text-slate-500 text-center px-1">
+                  No Logo
+                </span>
               )}
             </div>
             <div className="flex-1 min-w-0 space-y-2">
-              <label className="cursor-pointer w-full min-h-[44px] bg-slate-900 hover:bg-indigo-950 text-white font-bold text-sm py-2.5 px-4 rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+              <label className="cursor-pointer w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm py-2.5 px-4 rounded-xl shadow-xs transition flex items-center justify-center gap-2">
                 <Upload className="w-4 h-4" />
                 <span>Upload Logo</span>
                 <input type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} />
@@ -465,7 +489,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                     onUpdateLogo('');
                     onShowToast('Logo reset to placeholder.');
                   }}
-                  className="w-full min-h-[40px] bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-sm py-2 rounded-xl transition"
+                  className="w-full min-h-[40px] bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold text-sm py-2 rounded-xl transition"
                 >
                   Remove Custom Logo
                 </button>
@@ -479,30 +503,36 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
       <button
         type="button"
         onClick={() => setOpenSection((prev) => (prev === 'geofence' ? 'none' : 'geofence'))}
-        className="w-full min-h-[52px] bg-white hover:bg-slate-50 text-slate-900 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200/80 flex items-center justify-between transition"
+        className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
       >
         <span className="flex items-center gap-2.5">
-          <MapPin className="w-4 h-4 text-emerald-700" />
+          <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
           <span>Main Gate Geofencing</span>
-          <span className="text-xs font-semibold text-slate-500">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
             · {geofence.enabled ? `ON (${geofence.radiusMeters}m)` : 'OFF'}
           </span>
         </span>
-        {openSection === 'geofence' ? <ChevronUp className="w-4 h-4 text-slate-500" /> : <ChevronDown className="w-4 h-4 text-slate-500" />}
+        {openSection === 'geofence' ? (
+          <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+        ) : (
+          <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+        )}
       </button>
 
       {openSection === 'geofence' && (
-        <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-slate-500">Restrict Guard check-ins to physical gate GPS</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Restrict Guard check-ins to physical gate GPS
+            </p>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleToggleGeofence}
                 className={`min-h-[38px] px-4 py-1.5 rounded-xl text-xs font-bold transition ${
                   geofence.enabled
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-slate-200 text-slate-700'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                 }`}
               >
                 {geofence.enabled ? 'ON' : 'OFF'}
@@ -510,7 +540,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setOpenSection('none')}
-                className="p-2 rounded-xl bg-slate-100 text-slate-600"
+                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -521,7 +551,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
             type="button"
             onClick={handleCaptureGps}
             disabled={capturingGps}
-            className="w-full min-h-[44px] bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold text-xs py-3 rounded-xl transition flex items-center justify-center gap-2"
+            className="w-full min-h-[44px] bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold text-xs py-3 rounded-xl transition flex items-center justify-center gap-2"
           >
             <Crosshair className="w-4 h-4" />
             <span>
@@ -537,7 +567,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
               onBlur={() => handleSaveGeofenceFields()}
               placeholder="Lat (22.5726)"
               aria-label="Latitude"
-              className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-mono-tabular"
+              className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
             />
             <input
               type="text"
@@ -546,7 +576,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
               onBlur={() => handleSaveGeofenceFields()}
               placeholder="Lng (88.3639)"
               aria-label="Longitude"
-              className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-mono-tabular"
+              className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-mono-tabular text-slate-900 dark:text-slate-100"
             />
             <select
               value={radiusInput}
@@ -555,7 +585,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                 handleSaveGeofenceFields(e.target.value);
               }}
               aria-label="Geofence Radius"
-              className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold"
+              className="w-full min-h-[42px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-900 dark:text-slate-100"
             >
               <option value="50">50m</option>
               <option value="100">100m</option>
@@ -568,14 +598,16 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
       )}
 
       {/* Delete All Test Data */}
-      <div className="bg-rose-50/70 rounded-2xl p-4 shadow-sm border border-rose-200 space-y-3">
+      <div className="bg-rose-50/75 dark:bg-rose-950/30 rounded-2xl p-4 shadow-sm border border-rose-200 dark:border-rose-800 space-y-3">
         <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 flex items-center justify-center shrink-0">
             <AlertTriangle className="w-4 h-4" />
           </div>
           <div className="space-y-0.5">
-            <h3 className="font-bold text-rose-950 text-sm">Reset Campus Data</h3>
-            <p className="text-xs text-rose-800/90 leading-relaxed">
+            <h3 className="font-bold text-rose-950 dark:text-rose-100 text-sm">
+              Reset Campus Data
+            </h3>
+            <p className="text-xs text-rose-800/90 dark:text-rose-200/80 leading-relaxed">
               Clear all test visitor logs, users, housing units, guards, approved admins, logo,
               and geofence before going live.
             </p>
@@ -605,7 +637,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
               },
             })
           }
-          className="w-full min-h-[46px] bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-sm transition inline-flex items-center justify-center gap-2"
+          className="w-full min-h-[46px] bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-xs transition inline-flex items-center justify-center gap-2"
         >
           <Trash2 className="w-4 h-4" />
           <span>{deletingAll ? 'Deleting All Data...' : 'Delete All Data'}</span>

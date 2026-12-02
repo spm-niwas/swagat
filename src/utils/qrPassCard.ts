@@ -154,7 +154,7 @@ export async function generateMobileQrPassCard(
   ctx.fillText('SPM NIWAS · GUEST WELCOME PASS', headerTextX, 88);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 46px Georgia, serif';
+  ctx.font = '800 46px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText('Swagat', headerTextX, 142);
 
   // Zone Pill
@@ -195,7 +195,7 @@ export async function generateMobileQrPassCard(
   ctx.fillText('4-DIGIT MAIN GATE OTP', width / 2, 650);
 
   ctx.fillStyle = '#0f172a';
-  ctx.font = '800 54px "JetBrains Mono", monospace';
+  ctx.font = '800 54px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText(input.otp.split('').join(' '), width / 2, 708);
 
   // Visitor Details Card

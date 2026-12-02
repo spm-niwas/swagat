@@ -4,7 +4,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type, type GenerateContentParameters } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, type GenerateContentParameters } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -523,85 +523,6 @@ async function startServer() {
   });
 
   // Server-side Gemini AI endpoints (@google/genai)
-  app.post('/api/gemini/ocr', async (req: Request, res: Response) => {
-    try {
-      const { base64Data, mimeType } = req.body as { base64Data?: string; mimeType?: string };
-      if (!base64Data) {
-        res.status(400).json({ error: 'Missing image payload.' });
-        return;
-      }
-      const ai = getGeminiClient();
-      const response = await generateWithFallback(ai, {
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType: mimeType || 'image/jpeg',
-                data: base64Data,
-              },
-            },
-            {
-              text:
-                'Analyze this gate visitor photo (Indian ID card, corporate badge, visiting card, delivery uniform/bag, or vehicle number plate) and extract: ' +
-                '(1) name: visitor full name if readable, else empty string. ' +
-                '(2) phone: 10-digit Indian mobile number if printed (e.g. on a visiting/business card or badge), else empty string. ' +
-                '(3) vehicle: Indian vehicle registration plate if visible, else empty string. ' +
-                '(4) visitorType: one of "Personal Guest", "Official Visitor", "Delivery", "Cab / Taxi", "Domestic Help", or "Service / Vendor" ONLY when clearly indicated by a uniform, delivery bag, cab plate/sticker, or company badge; else empty string. ' +
-                '(5) idProof: short masked summary if an ID card or company badge is shown, such as "Aadhaar •••• 1234", "PAN •••• 567F", "DL •••• 8910", "Voter ID •••• 4321", "Passport •••• 7890", or "Company ID · <Company>". NEVER output full Aadhaar/PAN/DL/Passport numbers—mask all digits/characters except the last 4. Return empty string if no ID card is visible.',
-            },
-          ],
-        },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              name: { type: Type.STRING, description: 'Visitor full name if visible, else empty string' },
-              phone: { type: Type.STRING, description: '10-digit Indian mobile number if printed, else empty string' },
-              vehicle: { type: Type.STRING, description: 'Vehicle registration plate if visible, else empty string' },
-              visitorType: { type: Type.STRING, description: 'Suggested visitor category if clearly indicated, else empty string' },
-              idProof: { type: Type.STRING, description: 'Masked ID summary with last 4 chars only, else empty string' },
-            },
-          },
-        },
-      });
-      const parsed = JSON.parse((response.text ?? '{}').trim());
-      const validTypes = new Set([
-        'Personal Guest',
-        'Official Visitor',
-        'Delivery',
-        'Cab / Taxi',
-        'Domestic Help',
-        'Service / Vendor',
-      ]);
-      const rawPhoneDigits = String(parsed.phone || '').replace(/\D/g, '');
-      const tailPhone = rawPhoneDigits.length >= 10 ? rawPhoneDigits.slice(-10) : '';
-      const cleanPhone = /^[6-9]\d{9}$/.test(tailPhone) ? tailPhone : '';
-      const cleanIdProof = String(parsed.idProof || '')
-        .trim()
-        .replace(/\s+/g, ' ')
-        .replace(/\b[A-Z0-9]{5,}(?:[\s-][A-Z0-9]{2,}){0,3}\b/gi, (match) => {
-          const compact = match.replace(/[\s-]/g, '');
-          if (compact.length >= 6 && /\d/.test(compact)) {
-            return `•••• ${compact.slice(-4)}`;
-          }
-          return match;
-        })
-        .slice(0, 60);
-      const rawType = String(parsed.visitorType || '').trim();
-      res.json({
-        name: String(parsed.name || '').trim().slice(0, 100),
-        phone: cleanPhone,
-        vehicle: String(parsed.vehicle || '').trim().toUpperCase().slice(0, 30),
-        visitorType: validTypes.has(rawType) ? rawType : '',
-        idProof: cleanIdProof,
-      });
-    } catch (err) {
-      const formatted = formatGeminiError(err, 'Failed to analyze image with Gemini AI.');
-      res.status(formatted.status).json({ error: formatted.message });
-    }
-  });
-
   app.post('/api/gemini/invite', async (req: Request, res: Response) => {
     try {
       const { guestName, destination, otp, note } = req.body as {

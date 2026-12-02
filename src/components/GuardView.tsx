@@ -3,14 +3,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Building2,
-  Camera,
   CheckCircle2,
   ClipboardList,
   Home,
-  Loader2,
   QrCode,
   Search,
-  Sparkles,
   X,
   XCircle,
 } from 'lucide-react';
@@ -26,7 +23,6 @@ import {
   isValidIndianMobile,
   normalizeIndianMobile,
 } from '../utils/formatters';
-import { analyzeIdOrPlateApi } from '../services/api';
 import { MobileInput } from './MobileInput';
 import { QrScannerModal } from './QrScannerModal';
 
@@ -61,7 +57,6 @@ export const GuardView: React.FC<GuardViewProps> = ({
   const [visitorType, setVisitorType] = useState('Personal Guest');
   const [visitorVehicle, setVisitorVehicle] = useState('');
   const [visitorIdProof, setVisitorIdProof] = useState('');
-  const [aiScanning, setAiScanning] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
 
@@ -86,64 +81,6 @@ export const GuardView: React.FC<GuardViewProps> = ({
   const prevStatusByIdRef = useRef<Map<string, VisitorStatus> | null>(null);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
-
-  const compressImageForScan = (file: File): Promise<{ base64Data: string; mimeType: string }> =>
-    new Promise((resolve, reject) => {
-      const objectUrl = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxDim = 1280;
-          let width = img.naturalWidth || img.width;
-          let height = img.naturalHeight || img.height;
-          if (width > maxDim || height > maxDim) {
-            if (width >= height) {
-              height = Math.round((height * maxDim) / width);
-              width = maxDim;
-            } else {
-              width = Math.round((width * maxDim) / height);
-              height = maxDim;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, width);
-          canvas.height = Math.max(1, height);
-          const ctx = canvas.getContext('2d');
-          if (!ctx) throw new Error('Canvas unavailable');
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const compressedUrl = canvas.toDataURL('image/jpeg', 0.82);
-          const base64Data = compressedUrl.split(',')[1];
-          if (!base64Data) throw new Error('Could not encode compressed image.');
-          resolve({ base64Data, mimeType: 'image/jpeg' });
-        } catch (err) {
-          reject(err);
-        } finally {
-          URL.revokeObjectURL(objectUrl);
-        }
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        if (file.size > 4 * 1024 * 1024) {
-          reject(new Error('Image format not supported or too large (>4 MB). Take a JPEG/PNG photo.'));
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          const dataUrl = String(ev.target?.result || '');
-          const base64Data = dataUrl.split(',')[1];
-          if (!base64Data) {
-            reject(new Error('Could not read image.'));
-            return;
-          }
-          resolve({ base64Data, mimeType: file.type || 'image/jpeg' });
-        };
-        reader.onerror = () => reject(new Error('Could not read image.'));
-        reader.readAsDataURL(file);
-      };
-      img.src = objectUrl;
-    });
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -261,58 +198,6 @@ export const GuardView: React.FC<GuardViewProps> = ({
     await verifyOtpCode(otpCode);
   };
 
-  const handleAiScan = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setAiScanning(true);
-
-    try {
-      const { base64Data, mimeType } = await compressImageForScan(file);
-      const result = await analyzeIdOrPlateApi(base64Data, mimeType);
-      const filled: string[] = [];
-
-      if (result.name) {
-        setVisitorName(formatTitleCaseValue(result.name));
-        filled.push('Name');
-      }
-      const cleanScannedPhone = normalizeIndianMobile(result.phone);
-      if (isValidIndianMobile(cleanScannedPhone)) {
-        setVisitorPhone(displayIndianMobile(cleanScannedPhone));
-        filled.push('Mobile');
-      }
-      if (result.vehicle) {
-        setVisitorVehicle(result.vehicle.toUpperCase());
-        filled.push('Vehicle');
-      }
-      if (result.idProof) {
-        setVisitorIdProof(result.idProof);
-        filled.push('ID Proof');
-      }
-      if (result.visitorType) {
-        const mappedType =
-          selectedZone === 'OFFICE' &&
-          (result.visitorType === 'Service / Vendor' || result.visitorType === 'Domestic Help')
-            ? 'Official Visitor'
-            : result.visitorType;
-        if (categoryOptions.some((c) => c.value === mappedType)) {
-          setVisitorType(mappedType);
-          filled.push('Category');
-        }
-      }
-
-      if (filled.length > 0) {
-        onShowToast(`AI Scan filled: ${filled.join(', ')}`);
-      } else {
-        onShowToast('No readable ID details or vehicle plate found in image.');
-      }
-    } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Could not extract details from image.');
-    } finally {
-      setAiScanning(false);
-    }
-  };
-
   const isPhoneOptional = visitorType === 'Delivery' || visitorType === 'Cab / Taxi';
 
   const handleWalkInSubmit = async (e: React.FormEvent) => {
@@ -389,62 +274,73 @@ export const GuardView: React.FC<GuardViewProps> = ({
   if (showGateLog) {
     return (
       <section className="space-y-3.5 max-w-2xl mx-auto w-full">
-        <div className="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200/80 flex items-center justify-between gap-2">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setShowGateLog(false)}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-bold transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Gate Check-In</span>
           </button>
-          <span className="text-xs font-bold font-mono-tabular text-slate-500">
+          <span className="text-xs font-bold font-mono-tabular text-slate-500 dark:text-slate-400">
             {visitors.length} entries
           </span>
         </div>
 
         <div className="space-y-2.5">
           {visitors.length === 0 ? (
-            <div className="bg-white rounded-2xl p-8 text-center text-xs text-slate-400 border border-slate-200">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center text-xs text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800">
               No gate entries recorded yet today.
             </div>
           ) : (
             visitors.map((v) => {
               const isOffice = v.zone === 'OFFICE';
               const statusLabelMap: Record<VisitorStatus, { text: string; cls: string }> = {
-                PENDING: { text: 'Pending', cls: 'text-amber-700' },
-                PRE_APPROVED: { text: `OTP ${v.passCode}`, cls: 'text-indigo-700' },
-                APPROVED: { text: 'Inside', cls: 'text-emerald-700' },
-                DENIED: { text: 'Denied', cls: 'text-rose-700' },
-                CHECKED_OUT: { text: 'Checked Out', cls: 'text-slate-500' },
+                PENDING: { text: 'Pending', cls: 'text-amber-700 dark:text-amber-400' },
+                PRE_APPROVED: { text: `OTP ${v.passCode}`, cls: 'text-blue-700 dark:text-blue-400' },
+                APPROVED: { text: 'Inside', cls: 'text-emerald-700 dark:text-emerald-400' },
+                DENIED: { text: 'Denied', cls: 'text-rose-700 dark:text-rose-400' },
+                CHECKED_OUT: { text: 'Checked Out', cls: 'text-slate-500 dark:text-slate-400' },
               };
               const st = statusLabelMap[v.status];
 
               return (
-                <div key={v.id} className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80">
+                <div
+                  key={v.id}
+                  className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-500">
-                        <span className={isOffice ? 'text-blue-700' : 'text-emerald-700'}>
+                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        <span
+                          className={
+                            isOffice
+                              ? 'text-blue-700 dark:text-blue-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                          }
+                        >
                           {isOffice ? 'Office' : 'Residential'}
                         </span>
                         <span> · </span>
                         <span className="font-mono-tabular">{v.timeLabel}</span>
                       </p>
-                      <h4 className="font-bold text-slate-900 text-sm mt-0.5">
+                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm mt-0.5">
                         {v.visitorName}{' '}
-                        <span className="text-xs font-normal text-slate-500">({v.visitorType})</span>
+                        <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                          ({v.visitorType})
+                        </span>
                       </h4>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        To: <strong>{v.destination}</strong>
+                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                        To: <strong className="text-slate-900 dark:text-slate-100">{v.destination}</strong>
                       </p>
                       {v.vehicleNumber && (
-                        <p className="text-xs font-mono-tabular text-slate-500 mt-0.5">
+                        <p className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
                           Vehicle: {v.vehicleNumber}
                         </p>
                       )}
                       {v.idProof && (
-                        <p className="text-xs font-mono-tabular text-indigo-700 mt-0.5">
+                        <p className="text-xs font-mono-tabular text-blue-700 dark:text-blue-400 mt-0.5">
                           ID: {v.idProof}
                         </p>
                       )}
@@ -455,18 +351,18 @@ export const GuardView: React.FC<GuardViewProps> = ({
                   </div>
 
                   {v.status === 'APPROVED' && (
-                    <div className="flex gap-2 mt-3 pt-3 border-t border-slate-100">
+                    <div className="flex gap-2 mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
                       <button
                         type="button"
                         onClick={() => onOpenPassModal(v)}
-                        className="flex-1 min-h-[40px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs py-2 rounded-xl transition"
+                        className="flex-1 min-h-[40px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs py-2 rounded-xl transition"
                       >
                         View Pass
                       </button>
                       <button
                         type="button"
                         onClick={() => onUpdateVisitorStatus(v.id, 'CHECKED_OUT')}
-                        className="flex-1 min-h-[40px] bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-2 rounded-xl transition"
+                        className="flex-1 min-h-[40px] bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 font-bold text-xs py-2 rounded-xl transition"
                       >
                         Check Out
                       </button>
@@ -474,11 +370,11 @@ export const GuardView: React.FC<GuardViewProps> = ({
                   )}
 
                   {v.status === 'PRE_APPROVED' && (
-                    <div className="mt-3 pt-3 border-t border-slate-100">
+                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
                       <button
                         type="button"
                         onClick={() => onUpdateVisitorStatus(v.id, 'APPROVED')}
-                        className="w-full min-h-[40px] bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-2 rounded-xl transition"
+                        className="w-full min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2 rounded-xl transition"
                       >
                         Check In Guest (OTP {v.passCode})
                       </button>
@@ -498,13 +394,13 @@ export const GuardView: React.FC<GuardViewProps> = ({
       {/* Pre-Approved Entry Code Quick Bar */}
       <form
         onSubmit={handleVerifyOtp}
-        className="bg-gradient-to-r from-indigo-600 to-blue-600 rounded-2xl p-4 text-white shadow-md"
+        className="bg-blue-600 dark:bg-blue-700 rounded-2xl p-4 text-white shadow-sm"
       >
         <div className="flex items-center justify-between mb-2.5">
-          <span className="text-xs font-bold uppercase tracking-wider text-indigo-100">
+          <span className="text-xs font-bold uppercase tracking-wider text-blue-100">
             Pre-Approved Entry Code
           </span>
-          <span className="text-xs font-semibold text-indigo-100">Fast-Track</span>
+          <span className="text-xs font-semibold text-blue-100">Fast-Track</span>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -515,11 +411,11 @@ export const GuardView: React.FC<GuardViewProps> = ({
             onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
             placeholder="OTP"
             aria-label="Pre-approved 4-digit OTP"
-            className="w-[92px] sm:w-[108px] shrink-0 min-h-[44px] bg-white/15 border border-white/30 rounded-xl px-2.5 py-2.5 text-sm font-bold font-mono-tabular tracking-widest placeholder-indigo-200 text-white text-center focus:outline-none focus:ring-2 focus:ring-white"
+            className="w-[92px] sm:w-[108px] shrink-0 min-h-[44px] bg-white/15 border border-white/30 rounded-xl px-2.5 py-2.5 text-sm font-bold font-mono-tabular tracking-widest placeholder-blue-100 text-white text-center focus:outline-none focus:ring-2 focus:ring-white"
           />
           <button
             type="submit"
-            className="min-h-[44px] bg-white text-indigo-700 font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow hover:bg-indigo-50 active:scale-95 transition shrink-0"
+            className="min-h-[44px] bg-white text-blue-700 font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-xs hover:bg-blue-50 active:scale-95 transition shrink-0"
           >
             Verify
           </button>
@@ -529,7 +425,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
               if (!onEnforceGeofence()) return;
               setQrScannerOpen(true);
             }}
-            className="flex-1 min-w-[96px] min-h-[44px] bg-slate-900/90 hover:bg-slate-900 text-white border border-white/25 font-bold text-xs sm:text-sm px-3 py-2.5 rounded-xl shadow active:scale-95 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+            className="flex-1 min-w-[96px] min-h-[44px] bg-slate-900/90 hover:bg-slate-900 text-white border border-white/25 font-bold text-xs sm:text-sm px-3 py-2.5 rounded-xl shadow-xs active:scale-95 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <QrCode className="w-4 h-4 shrink-0" />
             <span>Scan QR</span>
@@ -537,7 +433,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
         </div>
       </form>
 
-      {/* Host Walk-In Decisions (Approved = Muted Green, Rejected = Muted Red) */}
+      {/* Host Walk-In Decisions (Approved = Emerald, Rejected = Rose) */}
       {walkInDecisions.length > 0 && (
         <div className="space-y-2.5">
           {walkInDecisions.map((v) => {
@@ -549,20 +445,22 @@ export const GuardView: React.FC<GuardViewProps> = ({
                 key={v.id}
                 className={`rounded-2xl p-3.5 border shadow-xs space-y-2.5 ${
                   isApproved
-                    ? 'bg-emerald-50/75 border-emerald-200/90'
-                    : 'bg-rose-50/75 border-rose-200/90'
+                    ? 'bg-emerald-50/80 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/80'
+                    : 'bg-rose-50/80 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800/80'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     {isApproved ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                     ) : (
-                      <XCircle className="w-4 h-4 text-rose-700 shrink-0" />
+                      <XCircle className="w-4 h-4 text-rose-700 dark:text-rose-400 shrink-0" />
                     )}
                     <h3
                       className={`text-xs font-extrabold uppercase tracking-wider ${
-                        isApproved ? 'text-emerald-900' : 'text-rose-900'
+                        isApproved
+                          ? 'text-emerald-900 dark:text-emerald-200'
+                          : 'text-rose-900 dark:text-rose-200'
                       }`}
                     >
                       {isApproved ? 'Host Approved Walk-In' : 'Host Rejected Walk-In'}
@@ -570,7 +468,9 @@ export const GuardView: React.FC<GuardViewProps> = ({
                   </div>
                   <span
                     className={`text-[11px] font-bold ${
-                      isApproved ? 'text-emerald-700' : 'text-rose-700'
+                      isApproved
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-rose-700 dark:text-rose-400'
                     }`}
                   >
                     {isApproved ? 'Allow Entry' : 'Entry Denied'}
@@ -578,15 +478,19 @@ export const GuardView: React.FC<GuardViewProps> = ({
                 </div>
 
                 <div
-                  className={`bg-white/90 rounded-xl p-3 border space-y-2 ${
-                    isApproved ? 'border-emerald-200/70' : 'border-rose-200/70'
+                  className={`bg-white dark:bg-slate-900 rounded-xl p-3 border space-y-2 ${
+                    isApproved
+                      ? 'border-emerald-200/80 dark:border-emerald-800/60'
+                      : 'border-rose-200/80 dark:border-rose-800/60'
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5 flex-wrap">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
                       <span
                         className={`inline-flex items-center gap-1 font-bold ${
-                          isOffice ? 'text-blue-700' : 'text-emerald-700'
+                          isOffice
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-emerald-700 dark:text-emerald-400'
                         }`}
                       >
                         {isOffice ? (
@@ -601,22 +505,24 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       {isApproved && (
                         <>
                           <span>·</span>
-                          <span className="font-mono-tabular font-bold text-emerald-700">
+                          <span className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400">
                             Pass {v.passCode}
                           </span>
                         </>
                       )}
                     </p>
-                    <h4 className="font-bold text-slate-900 text-sm mt-0.5">
+                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm mt-0.5">
                       {v.visitorName}{' '}
-                      <span className="text-xs font-normal text-slate-500">({v.visitorType})</span>
+                      <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                        ({v.visitorType})
+                      </span>
                     </h4>
-                    <p className="text-xs text-slate-600 mt-0.5">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
                       {isApproved ? 'Approved by:' : 'Rejected by:'}{' '}
-                      <strong>{v.destination}</strong>
+                      <strong className="text-slate-900 dark:text-slate-100">{v.destination}</strong>
                     </p>
                     {(v.vehicleNumber || v.idProof) && (
-                      <p className="text-xs font-mono-tabular text-slate-500 mt-0.5">
+                      <p className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
                         {v.vehicleNumber ? `Vehicle: ${v.vehicleNumber}` : ''}
                         {v.vehicleNumber && v.idProof ? ' · ' : ''}
                         {v.idProof ? `ID: ${v.idProof}` : ''}
@@ -629,17 +535,17 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenPassModal(v)}
-                        className="flex-1 min-h-[38px] bg-emerald-100/90 hover:bg-emerald-200/80 text-emerald-900 border border-emerald-200 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
+                        className="flex-1 min-h-[38px] bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
                       >
-                        <QrCode className="w-3.5 h-3.5 text-emerald-700" />
+                        <QrCode className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                         <span>View Pass</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => dismissDecisionBanner(v.id)}
-                        className="flex-1 min-h-[38px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
+                        className="flex-1 min-h-[38px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
                       >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                         <span>Allow & Clear</span>
                       </button>
                     </div>
@@ -648,9 +554,9 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => dismissDecisionBanner(v.id)}
-                        className="w-full min-h-[38px] bg-rose-100/90 hover:bg-rose-200/80 text-rose-900 border border-rose-200 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
+                        className="w-full min-h-[38px] bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
                       >
-                        <XCircle className="w-3.5 h-3.5 text-rose-700" />
+                        <XCircle className="w-3.5 h-3.5 text-rose-700 dark:text-rose-400" />
                         <span>Acknowledge & Clear</span>
                       </button>
                     </div>
@@ -665,30 +571,9 @@ export const GuardView: React.FC<GuardViewProps> = ({
       {/* New Walk-In Visitor Check-In Card */}
       <form
         onSubmit={handleWalkInSubmit}
-        className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-4"
+        className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-4"
       >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-bold text-slate-800 text-base">Walk-in Visitor</h2>
-          <label className="cursor-pointer inline-flex items-center gap-1.5 min-h-[40px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3.5 py-2 rounded-xl text-xs font-bold transition shrink-0">
-            <Camera className="w-3.5 h-3.5" />
-            <span>AI Scan ID/Plate</span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={handleAiScan}
-            />
-          </label>
-        </div>
-
-        {aiScanning && (
-          <div className="bg-indigo-50 border border-indigo-200 rounded-xl p-3 text-xs text-indigo-800 flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
-            <Sparkles className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <span>Gemini AI is reading card or number plate...</span>
-          </div>
-        )}
+        <h2 className="font-bold text-slate-900 dark:text-slate-100 text-base">Walk-in Visitor</h2>
 
         {/* Zone Access Control Selector */}
         <div className="grid grid-cols-2 gap-2.5">
@@ -697,8 +582,8 @@ export const GuardView: React.FC<GuardViewProps> = ({
             onClick={() => handleZoneChange('OFFICE')}
             className={`min-h-[44px] p-3 rounded-xl border-2 font-bold text-xs flex items-center justify-center gap-2 transition ${
               selectedZone === 'OFFICE'
-                ? 'border-blue-600 bg-blue-50 text-blue-900'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                ? 'border-blue-600 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
             }`}
           >
             <Building2 className="w-4 h-4" />
@@ -709,8 +594,8 @@ export const GuardView: React.FC<GuardViewProps> = ({
             onClick={() => handleZoneChange('RESIDENTIAL')}
             className={`min-h-[44px] p-3 rounded-xl border-2 font-bold text-xs flex items-center justify-center gap-2 transition ${
               selectedZone === 'RESIDENTIAL'
-                ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
-                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-100'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
             }`}
           >
             <Home className="w-4 h-4" />
@@ -733,9 +618,9 @@ export const GuardView: React.FC<GuardViewProps> = ({
               }}
               placeholder="Search Host / Unit (flat no., dept, name) *"
               aria-label="Search Host or Unit"
-              className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-10 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+              className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
             />
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3.5 pointer-events-none" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-3.5 pointer-events-none" />
             {(destinationSearch || selectedDestination) && (
               <button
                 type="button"
@@ -745,7 +630,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                   setDropdownOpen(true);
                 }}
                 aria-label="Clear destination"
-                className="absolute right-2 top-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600"
+                className="absolute right-2 top-1.5 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -753,9 +638,9 @@ export const GuardView: React.FC<GuardViewProps> = ({
           </div>
 
           {dropdownOpen && (
-            <div className="absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg z-30 divide-y divide-slate-100">
+            <div className="absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg z-30 divide-y divide-slate-100 dark:divide-slate-800">
               {filteredLabels.length === 0 ? (
-                <div className="px-3.5 py-3 text-xs text-slate-400">
+                <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">
                   No matching unit or host found.
                 </div>
               ) : (
@@ -768,7 +653,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       setSelectedDestination(label);
                       setDropdownOpen(false);
                     }}
-                    className="w-full text-left px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-slate-800 hover:bg-indigo-50 transition block"
+                    className="w-full text-left px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-blue-50 dark:hover:bg-slate-800 transition block"
                   >
                     {label}
                   </button>
@@ -784,7 +669,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
             value={visitorType}
             onChange={(e) => setVisitorType(e.target.value)}
             aria-label="Visitor Category"
-            className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+            className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
           >
             {categoryOptions.map((c) => (
               <option key={c.value} value={c.value}>
@@ -798,14 +683,14 @@ export const GuardView: React.FC<GuardViewProps> = ({
             onChange={(e) => setVisitorName(formatTitleCaseValue(e.target.value))}
             placeholder="Name *"
             aria-label="Visitor Name"
-            className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+            className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
           />
           <MobileInput
             value={visitorPhone}
             onChange={(formatted) => setVisitorPhone(formatted)}
             placeholder={isPhoneOptional ? 'Mobile (Optional)' : 'Mobile *'}
             ariaLabel={isPhoneOptional ? 'Mobile (Optional)' : 'Mobile *'}
-            className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono-tabular placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+            className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono-tabular placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
           />
           <input
             type="text"
@@ -813,7 +698,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
             onChange={(e) => setVisitorVehicle(e.target.value.toUpperCase())}
             placeholder="Vehicle No. (Optional — e.g., WB 02 AB 1234)"
             aria-label="Vehicle Number"
-            className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm uppercase font-mono-tabular placeholder:normal-case placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+            className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 uppercase font-mono-tabular placeholder:normal-case placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
           />
           <input
             type="text"
@@ -822,14 +707,14 @@ export const GuardView: React.FC<GuardViewProps> = ({
             onChange={(e) => setVisitorIdProof(e.target.value)}
             placeholder="ID Proof (Optional — masked last 4 digits)"
             aria-label="ID Proof"
-            className="w-full min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm font-mono-tabular placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white"
+            className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono-tabular placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
           />
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="w-full min-h-[48px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 active:scale-[0.99] text-white font-bold text-base py-3 rounded-xl shadow-md shadow-blue-600/20 transition flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 active:scale-[0.99] text-white font-bold text-base py-3 rounded-xl shadow-sm transition flex items-center justify-center gap-2"
         >
           <span>{submitting ? 'Sending...' : 'Request Host Approval'}</span>
           <ArrowRight className="w-4 h-4" />
@@ -840,20 +725,20 @@ export const GuardView: React.FC<GuardViewProps> = ({
       <button
         type="button"
         onClick={() => setShowGateLog(true)}
-        className="w-full min-h-[60px] bg-white hover:bg-slate-50 active:scale-[0.99] rounded-2xl p-4 shadow-sm border border-slate-200/80 flex items-center justify-between transition"
+        className="w-full min-h-[60px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 active:scale-[0.99] rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
       >
         <div className="flex items-center gap-3">
-          <span className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+          <span className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center shrink-0">
             <ClipboardList className="w-5 h-5" />
           </span>
           <div className="text-left">
-            <p className="text-sm font-bold text-slate-900">Live Gate Log</p>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Live Gate Log</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {visitors.length} entries · Active passes, approvals & check-outs
             </p>
           </div>
         </div>
-        <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+        <ArrowRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
       </button>
 
       <QrScannerModal

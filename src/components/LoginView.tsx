@@ -19,37 +19,43 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onSwitchGoogleAccount,
 }) => {
   return (
-    <section className="flex-1 overflow-y-auto no-scrollbar p-6 flex flex-col justify-between bg-gradient-to-br from-amber-50/90 via-indigo-50/75 to-sky-100/80 relative">
+    <section className="flex-1 overflow-y-auto no-scrollbar p-6 flex flex-col justify-between bg-slate-50 dark:bg-slate-950 relative transition-colors duration-200">
       <div className="my-auto flex flex-col items-center text-center space-y-5 relative z-10 max-w-sm w-full mx-auto">
         <div
-          className={`w-24 h-24 rounded-3xl bg-white/95 backdrop-blur flex flex-col items-center justify-center overflow-hidden transition-all ${
+          className={`w-24 h-24 rounded-3xl bg-white dark:bg-slate-900 flex flex-col items-center justify-center overflow-hidden transition-all ${
             logoDataUrl
-              ? 'border border-slate-200 shadow-md'
-              : 'border-2 border-dashed border-amber-400/80 shadow-lg shadow-indigo-950/10'
+              ? 'border border-slate-200 dark:border-slate-800 shadow-sm'
+              : 'border-2 border-dashed border-blue-300 dark:border-blue-700 shadow-sm'
           }`}
         >
           {logoDataUrl ? (
-            <img src={logoDataUrl} alt="SPM NIWAS Logo" className="w-full h-full object-contain p-1.5" />
+            <img
+              src={logoDataUrl}
+              alt="SPM NIWAS Logo"
+              className="w-full h-full object-contain p-1.5 bg-white"
+            />
           ) : (
-            <div className="flex flex-col items-center justify-center text-amber-600 px-2">
-              <Building2 className="w-8 h-8 mb-1 text-amber-500" />
+            <div className="flex flex-col items-center justify-center text-blue-600 dark:text-blue-400 px-2">
+              <Building2 className="w-8 h-8 mb-1" />
               <span className="text-[11px] font-bold tracking-wider">Logo</span>
             </div>
           )}
         </div>
 
         <div className="space-y-1">
-          <p className="text-xs font-bold uppercase tracking-[0.26em] text-indigo-900/75">
+          <p className="text-xs font-bold uppercase tracking-[0.26em] text-blue-600 dark:text-blue-400">
             SPM NIWAS
           </p>
-          <h2 className="font-swagat text-4xl font-black bg-gradient-to-r from-indigo-950 via-blue-800 to-amber-700 bg-clip-text text-transparent leading-tight">
+          <h2 className="font-swagat text-4xl font-black text-slate-900 dark:text-slate-50 leading-tight">
             Swagat
           </h2>
-          <p className="text-sm font-semibold text-slate-600">Guest Welcome App</p>
+          <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">
+            Guest Welcome App
+          </p>
         </div>
 
-        <div className="w-full bg-white/95 backdrop-blur-md rounded-3xl p-5 shadow-xl shadow-indigo-950/10 border border-white space-y-3.5 text-left">
-          <p className="text-xs text-slate-600 text-center leading-relaxed">
+        <div className="w-full bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3.5 text-left">
+          <p className="text-xs text-slate-600 dark:text-slate-300 text-center leading-relaxed">
             Sign in with your registered Google ID for Host, Guard, or Admin access.
           </p>
 
@@ -57,7 +63,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             type="button"
             disabled={googleLoading}
             onClick={onGoogleLogin}
-            className="w-full min-h-[50px] bg-white hover:bg-slate-50 active:scale-[0.99] text-slate-800 font-bold text-sm py-3 px-4 rounded-xl border border-slate-200 shadow-sm transition flex items-center justify-center gap-2.5 disabled:opacity-60"
+            className="w-full min-h-[50px] bg-slate-50 hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-[0.99] text-slate-900 dark:text-slate-100 font-bold text-sm py-3 px-4 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs transition flex items-center justify-center gap-2.5 disabled:opacity-60"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -81,9 +87,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </button>
 
           {authError && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-2">
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3 text-xs text-rose-800 dark:text-rose-200 space-y-2">
               <div className="flex items-start gap-2 font-semibold leading-relaxed">
-                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                 <span>{authError}</span>
               </div>
               {firebaseEmail && onSwitchGoogleAccount && (
@@ -91,7 +97,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   type="button"
                   disabled={googleLoading}
                   onClick={onSwitchGoogleAccount}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-white hover:bg-rose-100/70 text-rose-900 border border-rose-300 font-bold text-xs transition inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-white hover:bg-rose-100/70 dark:bg-slate-900 dark:hover:bg-rose-900/40 text-rose-900 dark:text-rose-200 border border-rose-300 dark:border-rose-800 font-bold text-xs transition inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Switch Google Account</span>
@@ -102,7 +108,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
       </div>
 
-      <p className="text-center text-xs text-indigo-950/60 font-semibold pt-4 relative z-10">
+      <p className="text-center text-xs text-slate-500 dark:text-slate-400 font-semibold pt-4 relative z-10">
         SPM NIWAS Secure Campus Access
       </p>
     </section>

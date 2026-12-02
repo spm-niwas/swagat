@@ -60,15 +60,19 @@ export const PassModal: React.FC<{
   if (!visitor) return null;
   const isOffice = visitor.zone === 'OFFICE';
   return (
-    <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-5">
+    <div className="fixed inset-0 bg-slate-950/70 dark:bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-5">
       <div
-        className={`w-full max-w-sm bg-white rounded-3xl overflow-hidden shadow-2xl border-4 ${
-          isOffice ? 'border-blue-600' : 'border-emerald-600'
+        className={`w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl overflow-hidden shadow-2xl border-4 ${
+          isOffice
+            ? 'border-blue-600 dark:border-blue-500'
+            : 'border-emerald-600 dark:border-emerald-500'
         }`}
       >
         <div
           className={`${
-            isOffice ? 'bg-blue-600' : 'bg-emerald-600'
+            isOffice
+              ? 'bg-blue-600 dark:bg-blue-700'
+              : 'bg-emerald-600 dark:bg-emerald-700'
           } text-white p-5 text-center relative`}
         >
           {logoDataUrl && (
@@ -86,7 +90,7 @@ export const PassModal: React.FC<{
           </h3>
         </div>
         <div className="p-5 text-center space-y-3">
-          <div className="inline-flex items-center justify-center w-36 h-36 rounded-2xl bg-white border-2 border-slate-200 p-2 mx-auto shadow-sm">
+          <div className="inline-flex items-center justify-center w-36 h-36 rounded-2xl bg-white border-2 border-slate-200 dark:border-slate-700 p-2 mx-auto shadow-sm">
             {qrDataUrl ? (
               <img
                 src={qrDataUrl}
@@ -98,25 +102,33 @@ export const PassModal: React.FC<{
             )}
           </div>
           <div>
-            <h4 className="text-lg font-bold text-slate-900">{visitor.visitorName}</h4>
-            <p className="text-xs font-semibold text-slate-500">
+            <h4 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              {visitor.visitorName}
+            </h4>
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {visitor.visitorType}
               {visitor.vehicleNumber ? ` · ${visitor.vehicleNumber}` : ''}
             </p>
           </div>
-          <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200/80 text-xs space-y-1">
-            <p className="text-slate-500">
-              Destination: <strong className="text-slate-800">{visitor.destination}</strong>
+          <div className="bg-slate-50 dark:bg-slate-800/80 rounded-2xl p-3 border border-slate-200 dark:border-slate-700 text-xs space-y-1">
+            <p className="text-slate-500 dark:text-slate-400">
+              Destination:{' '}
+              <strong className="text-slate-800 dark:text-slate-100">
+                {visitor.destination}
+              </strong>
             </p>
-            <p className="text-slate-500 font-mono-tabular">
-              Pass OTP: <strong className="text-slate-900">{visitor.passCode}</strong> ·{' '}
-              <span>{visitor.timeLabel}</span>
+            <p className="text-slate-500 dark:text-slate-400 font-mono-tabular">
+              Pass OTP:{' '}
+              <strong className="text-slate-900 dark:text-slate-100">
+                {visitor.passCode}
+              </strong>{' '}
+              · <span>{visitor.timeLabel}</span>
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[44px] bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-xl transition"
+            className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-3 rounded-xl transition"
           >
             Done
           </button>
@@ -134,20 +146,24 @@ export const ConfirmActionModal: React.FC<{
   if (!config) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-3.5 text-center">
-        <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+    <div className="fixed inset-0 bg-slate-950/70 dark:bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-2xl space-y-3.5 text-center">
+        <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
           <AlertTriangle className="w-6 h-6" />
         </div>
         <div>
-          <h3 className="font-bold text-slate-900 text-base">{config.title}</h3>
-          <p className="text-xs text-slate-500 mt-1 leading-relaxed">{config.message}</p>
+          <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
+            {config.title}
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+            {config.message}
+          </p>
         </div>
         <div className="grid grid-cols-2 gap-2.5 pt-1">
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[44px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-3 rounded-xl transition"
+            className="w-full min-h-[44px] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs py-3 rounded-xl transition"
           >
             Cancel
           </button>
@@ -178,24 +194,24 @@ export const GuardGpsModal: React.FC<{
   if (!popup.open) return null;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-3.5 text-center">
+    <div className="fixed inset-0 bg-slate-950/70 dark:bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-2xl space-y-3.5 text-center">
         <div
           className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
             popup.reason === 'OUTSIDE'
-              ? 'bg-rose-100 text-rose-600'
-              : 'bg-amber-100 text-amber-700'
+              ? 'bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400'
+              : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
           }`}
         >
           <MapPin className="w-6 h-6" />
         </div>
         <div>
-          <h3 className="font-bold text-slate-900 text-base">
+          <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
             {popup.reason === 'OUTSIDE'
               ? 'Outside Main Gate Threshold'
               : 'Turn On GPS Location'}
           </h3>
-          <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
             {popup.reason === 'OUTSIDE'
               ? `You are currently ${popup.distanceMeters ?? ''}m away from the Main Gate. Please come within ${radiusMeters}m to proceed.`
               : 'GPS is turned off or unavailable. Enable Location Services on your phone and tap Retry GPS.'}
@@ -205,14 +221,14 @@ export const GuardGpsModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="w-full min-h-[44px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-3 rounded-xl transition"
+            className="w-full min-h-[44px] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs py-3 rounded-xl transition"
           >
             Close
           </button>
           <button
             type="button"
             onClick={onRetry}
-            className="w-full min-h-[44px] bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs py-3 rounded-xl shadow transition"
+            className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-3 rounded-xl shadow transition"
           >
             Retry GPS
           </button>
@@ -235,24 +251,28 @@ export const ShareInviteModal: React.FC<{
     : `https://wa.me/?text=${encodeURIComponent(payload.message)}`;
 
   return (
-    <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-3xl p-5 shadow-2xl space-y-3.5">
+    <div className="fixed inset-0 bg-slate-950/70 dark:bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-2xl space-y-3.5">
         <div className="flex items-center justify-between">
-          <h3 className="font-bold text-slate-900 text-base">Swagat Access Ready</h3>
+          <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
+            Swagat Access Ready
+          </h3>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-100 text-slate-500"
+            aria-label="Close Invite Modal"
+            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300 transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-xs text-slate-600 leading-relaxed">
-          <strong>{payload.name}</strong> can sign in directly with Google ID{' '}
-          <strong className="text-indigo-800 break-all">{payload.email}</strong>
+        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <strong className="text-slate-900 dark:text-slate-100">{payload.name}</strong> can sign
+          in directly with Google ID{' '}
+          <strong className="text-blue-700 dark:text-blue-400 break-all">{payload.email}</strong>
           {isValidIndianMobile(cleanPhone) ? ` (${displayIndianMobile(cleanPhone)})` : ''}.
         </p>
-        <pre className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 whitespace-pre-wrap font-sans leading-relaxed">
+        <pre className="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl p-3 text-xs text-slate-700 dark:text-slate-200 whitespace-pre-wrap font-sans leading-relaxed">
           {payload.message}
         </pre>
         <div className="grid grid-cols-2 gap-2">
@@ -268,7 +288,7 @@ export const ShareInviteModal: React.FC<{
           <button
             type="button"
             onClick={onCopy}
-            className="min-h-[44px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
+            className="min-h-[44px] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
           >
             <Copy className="w-3.5 h-3.5" />
             <span>Copy</span>
@@ -325,24 +345,26 @@ export const QrPassShareModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-white rounded-3xl p-4 shadow-2xl space-y-3 max-h-[92dvh] overflow-y-auto">
+    <div className="fixed inset-0 bg-slate-950/75 dark:bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 shadow-2xl space-y-3 max-h-[92dvh] overflow-y-auto">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="font-bold text-slate-900 text-base">Mobile QR Guest Pass</h3>
-            <p className="text-xs text-slate-500">{payload.visitorName}</p>
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">
+              Mobile QR Guest Pass
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{payload.visitorName}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close QR Pass Preview"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 shadow-inner">
+        <div className="rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 shadow-inner">
           <img
             src={payload.card.dataUrl}
             alt={`Mobile QR Entry Pass for ${payload.visitorName}`}
@@ -366,7 +388,7 @@ export const QrPassShareModal: React.FC<{
               href={payload.card.dataUrl}
               download={payload.card.fileName}
               onClick={() => onShowToast('Downloading QR Pass PNG...')}
-              className="min-h-[44px] bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
+              className="min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download PNG</span>
@@ -374,7 +396,7 @@ export const QrPassShareModal: React.FC<{
             <button
               type="button"
               onClick={handleCopyImage}
-              className="min-h-[44px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
+              className="min-h-[44px] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
             >
               <Copy className="w-3.5 h-3.5" />
               <span>Copy Image</span>
@@ -385,7 +407,7 @@ export const QrPassShareModal: React.FC<{
             href={waUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full min-h-[44px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
+            className="w-full min-h-[44px] bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/70 font-bold text-xs py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Open WhatsApp Chat</span>

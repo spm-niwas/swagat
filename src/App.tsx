@@ -102,6 +102,32 @@ export default function App() {
   const [devPreviewOverride, setDevPreviewOverride] = useState(false);
   const [session, setSession] = useState<UserSession | null>(null);
   const [currentRole, setCurrentRole] = useState<RoleType>('guard');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('swagat_theme_v1') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    root.style.colorScheme = theme;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0f172a' : '#ffffff');
+    }
+    try {
+      localStorage.setItem('swagat_theme_v1', theme);
+    } catch {
+      // ignore storage failure
+    }
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  }, []);
 
   useEffect(() => {
     const syncDevice = () => setIsMobile(isMobileDevice());
@@ -876,16 +902,18 @@ export default function App() {
 
   // Pure mobile shell
   const shellClass =
-    'w-full sm:max-w-[430px] h-[100dvh] sm:h-[850px] bg-slate-50 sm:rounded-[2.5rem] sm:shadow-2xl sm:border-[6px] sm:border-slate-800 flex flex-col overflow-hidden relative';
+    'w-full sm:max-w-[430px] h-[100dvh] sm:h-[850px] bg-slate-50 dark:bg-slate-950 sm:rounded-[2.5rem] sm:shadow-xl sm:border sm:border-slate-200 dark:sm:border-slate-800 flex flex-col overflow-hidden relative transition-colors duration-200';
 
   return (
-    <div className="bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 text-slate-900 min-h-screen flex flex-col items-center justify-center sm:p-4">
+    <div className="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 min-h-screen flex flex-col items-center justify-center sm:p-4 transition-colors duration-200">
       <div className={shellClass}>
         <HeaderBar
           session={session}
           currentRole={currentRole}
           directory={directory}
           logoDataUrl={logoDataUrl}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
           onSwitchRole={handleSwitchRole}
           onRequestLogout={() =>
             setConfirmConfig({
@@ -898,8 +926,10 @@ export default function App() {
         />
 
         {loading ? (
-          <div className="flex-1 flex items-center justify-center bg-slate-50 p-6">
-            <p className="text-sm font-semibold text-slate-500">Connecting to SPM NIWAS...</p>
+          <div className="flex-1 flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+              Connecting to SPM NIWAS...
+            </p>
           </div>
         ) : !session ? (
           <LoginView
@@ -915,13 +945,15 @@ export default function App() {
             {(currentRole === 'guard' || currentRole === 'host') &&
             !isMobile &&
             !(isDevConsole && devPreviewOverride) ? (
-              <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-200 text-center space-y-4 my-8">
-                <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-700 flex items-center justify-center mx-auto">
+              <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 shadow-sm border border-slate-200 dark:border-slate-800 text-center space-y-4 my-8">
+                <div className="w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center mx-auto">
                   <Smartphone className="w-7 h-7" />
                 </div>
                 <div className="space-y-1.5">
-                  <h2 className="text-lg font-bold text-slate-900">Mobile Device Required</h2>
-                  <p className="text-xs text-slate-600 leading-relaxed">
+                  <h2 className="text-lg font-bold text-slate-900 dark:text-slate-50">
+                    Mobile Device Required
+                  </h2>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                     {currentRole === 'guard' ? 'Guard Gate Console' : 'Host Portal'} can only be
                     opened on a mobile phone. Please open Swagat on your mobile device.
                   </p>
@@ -935,7 +967,7 @@ export default function App() {
                       handleLogout();
                     }
                   }}
-                  className="w-full min-h-[44px] bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs py-3 rounded-xl transition"
+                  className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-3 rounded-xl transition"
                 >
                   {session.role === 'admin' || session.role === 'superadmin'
                     ? 'Back to Admin Dashboard'
@@ -1133,7 +1165,7 @@ export default function App() {
 
       {/* Global Toast Notification Banner (always above modals) */}
       {toastMessage && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-[398px] bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-2xl shadow-2xl border border-slate-700 z-[70] flex items-center justify-between">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-[398px] bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold px-4 py-3 rounded-2xl shadow-xl border border-slate-700 z-[70] flex items-center justify-between">
           <span>{toastMessage}</span>
         </div>
       )}

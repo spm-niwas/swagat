@@ -17,13 +17,14 @@ export const BottomLeftRoleSwitcher: React.FC<BottomLeftRoleSwitcherProps> = ({
 }) => {
   const baseBtn =
     'min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer';
-  const inactiveBtn = 'text-slate-300 hover:text-white hover:bg-slate-800';
-  const activeBtn = 'bg-amber-400 text-slate-950 shadow-sm';
+  const inactiveBtn =
+    'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800';
+  const activeBtn = 'bg-blue-600 text-white shadow-sm';
 
   return (
     <div
       aria-label="Design Role Switcher"
-      className="fixed bottom-3 left-3 z-40 hidden sm:flex items-center gap-1 p-1.5 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-slate-700/80 shadow-2xl"
+      className="fixed bottom-3 left-3 z-40 hidden sm:flex items-center gap-1 p-1.5 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 shadow-xl"
     >
       <button
         type="button"

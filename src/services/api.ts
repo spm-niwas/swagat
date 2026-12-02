@@ -147,28 +147,6 @@ export function deleteAllTestDataApi(): Promise<{ ok: boolean }> {
   });
 }
 
-export function analyzeIdOrPlateApi(
-  base64Data: string,
-  mimeType: string
-): Promise<{
-  name: string;
-  phone: string;
-  vehicle: string;
-  visitorType: string;
-  idProof: string;
-}> {
-  return requestJson<{
-    name: string;
-    phone: string;
-    vehicle: string;
-    visitorType: string;
-    idProof: string;
-  }>('/api/gemini/ocr', {
-    method: 'POST',
-    body: JSON.stringify({ base64Data, mimeType }),
-  });
-}
-
 export function draftAiInviteApi(payload: {
   guestName: string;
   destination: string;
