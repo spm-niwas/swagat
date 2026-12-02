@@ -4,7 +4,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type, type GenerateContentParameters } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -218,6 +218,69 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+function isTransientOverloadError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|try again later/i.test(msg);
+}
+
+function formatGeminiError(err: unknown, fallback: string): { status: number; message: string } {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  if (/503|UNAVAILABLE|high demand|overloaded/i.test(raw)) {
+    return {
+      status: 503,
+      message: 'AI service is temporarily busy due to high demand. Please try again in a few seconds.',
+    };
+  }
+  if (/429|RESOURCE_EXHAUSTED/i.test(raw)) {
+    return {
+      status: 429,
+      message: 'AI rate limit reached right now. Please wait a moment and try again.',
+    };
+  }
+  if (raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: { message?: string } };
+      if (parsed?.error?.message) return { status: 500, message: parsed.error.message };
+    } catch {
+      // ignore non-JSON
+    }
+  }
+  return { status: 500, message: raw || fallback };
+}
+
+async function generateWithFallback(
+  ai: GoogleGenAI,
+  params: Omit<GenerateContentParameters, 'model'>
+) {
+  const attempts: Array<{ model: string; delayMs: number; useLowThinking: boolean }> = [
+    { model: 'gemini-4-hydrogen', delayMs: 0, useLowThinking: true },
+    { model: 'gemini-4-hydrogen', delayMs: 600, useLowThinking: true },
+    { model: 'gemini-3.1-flash-lite', delayMs: 250, useLowThinking: false },
+  ];
+  let lastErr: unknown = null;
+  for (const attempt of attempts) {
+    if (attempt.delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, attempt.delayMs));
+    }
+    try {
+      return await ai.models.generateContent({
+        ...params,
+        model: attempt.model,
+        config: {
+          ...(params.config || {}),
+          ...(attempt.useLowThinking
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
+        },
+      });
+    } catch (err) {
+      lastErr = err;
+      if (!isTransientOverloadError(err)) throw err;
+    }
+  }
+  throw lastErr;
 }
 
 async function startServer() {
@@ -462,8 +525,7 @@ async function startServer() {
         return;
       }
       const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateWithFallback(ai, {
         contents: {
           parts: [
             {
@@ -529,8 +591,8 @@ async function startServer() {
         idProof: cleanIdProof,
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to analyze image with Gemini AI.';
-      res.status(500).json({ error: message });
+      const formatted = formatGeminiError(err, 'Failed to analyze image with Gemini AI.');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -543,14 +605,13 @@ async function startServer() {
         note?: string;
       };
       const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateWithFallback(ai, {
         contents: `Write a warm, polite 2-sentence WhatsApp gate pass invitation for ${guestName || 'Guest'} visiting ${destination || 'SPM NIWAS'} at SPM NIWAS. Gate OTP is *${otp || '0000'}*. ${note ? 'Additional note: ' + note : ''}`,
       });
       res.json({ text: (response.text ?? '').trim() });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to generate invite.';
-      res.status(500).json({ error: message });
+      const formatted = formatGeminiError(err, 'Failed to generate invite.');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -563,14 +624,13 @@ async function startServer() {
         pendingCount: number;
       };
       const ai = getGeminiClient();
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const response = await generateWithFallback(ai, {
         contents: `Provide a concise 3-bullet executive security briefing for SPM NIWAS campus based on today's live metrics: Total logs today: ${totalLogs}, Corporate Office inside: ${officeInside}, Residential Wing inside: ${resInside}, Pending gate approvals: ${pendingCount}. Keep each bullet sharp and actionable.`,
       });
       res.json({ text: (response.text ?? '').trim() });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to generate security briefing.';
-      res.status(500).json({ error: message });
+      const formatted = formatGeminiError(err, 'Failed to generate security briefing.');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 

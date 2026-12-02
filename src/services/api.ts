@@ -13,7 +13,16 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+    let msg = (data as { error?: string }).error || `Request failed (${res.status})`;
+    if (typeof msg === 'string' && msg.trim().startsWith('{')) {
+      try {
+        const nested = JSON.parse(msg) as { error?: { message?: string } };
+        if (nested?.error?.message) msg = nested.error.message;
+      } catch {
+        // keep original msg
+      }
+    }
+    throw new Error(msg);
   }
   return data as T;
 }
