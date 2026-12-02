@@ -34,6 +34,7 @@ import {
   deleteDirectoryByUserApi,
   deleteDirectoryEntryApi,
   deleteHousingUnitApi,
+  deleteVisitorsApi,
   fetchAppState,
   subscribeToAppEvents,
   updateBrandingLogoApi,
@@ -53,6 +54,7 @@ import {
   fsDeleteDirectoryByUser,
   fsDeleteDirectoryEntry,
   fsDeleteHousingUnit,
+  fsDeleteVisitors,
   fsUpdateCampusSettings,
   fsUpdateDirectoryEntry,
   fsUpdateVisitorStatus,
@@ -691,6 +693,15 @@ export default function App() {
     }
   };
 
+  const saveDeleteVisitors = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (isCloudMode) {
+      await fsDeleteVisitors(ids);
+    } else {
+      await deleteVisitorsApi(ids);
+    }
+  };
+
   const saveCreateDirectoryEntries = async (entries: Array<Omit<DirectoryEntry, 'id'>>) =>
     isCloudMode ? fsCreateDirectoryEntries(entries) : createDirectoryEntriesApi(entries);
 
@@ -1084,6 +1095,7 @@ export default function App() {
                 visitors={visitors}
                 directory={directory}
                 housingUnits={housingUnits}
+                onDeleteVisitors={saveDeleteVisitors}
                 onAddDirectoryEntries={async (entries) => {
                   const resUnits = entries
                     .filter((e) => e.zone === 'RESIDENTIAL' && e.unit.trim())

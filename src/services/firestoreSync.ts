@@ -710,10 +710,11 @@ export function subscribeFirestoreCampusState(
                 passCode: String(data.passCode || ''),
                 status: (data.status || 'PENDING') as VisitorStatus,
                 createdAt: toMillis(data.createdAt),
+                updatedAt: data.updatedAt ? toMillis(data.updatedAt) : toMillis(data.createdAt),
                 timeLabel: String(data.timeLabel || ''),
               };
             })
-            .sort((a, b) => b.createdAt - a.createdAt);
+            .sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
           onState({ visitors: list });
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
@@ -743,6 +744,7 @@ export function subscribeFirestoreCampusState(
           passCode: String(data.passCode || ''),
           status: (data.status || 'PENDING') as VisitorStatus,
           createdAt: toMillis(data.createdAt),
+          updatedAt: data.updatedAt ? toMillis(data.updatedAt) : toMillis(data.createdAt),
           timeLabel: String(data.timeLabel || ''),
         };
       });
@@ -755,7 +757,9 @@ export function subscribeFirestoreCampusState(
       const merged = new Map<string, VisitorRecord>();
       for (const v of [...hosted, ...created, ...unitHosted, ...emailHosted]) merged.set(v.id, v);
       onState({
-        visitors: Array.from(merged.values()).sort((a, b) => b.createdAt - a.createdAt),
+        visitors: Array.from(merged.values()).sort(
+          (a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt)
+        ),
       });
     };
 
@@ -875,6 +879,7 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
     passCode: String(payload.passCode),
     status: payload.status as VisitorStatus,
     createdAt: now,
+    updatedAt: now,
     timeLabel: String(payload.timeLabel),
   };
 }
@@ -887,6 +892,24 @@ export async function fsUpdateVisitorStatus(id: string, status: VisitorStatus): 
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `visitors/${id}`);
+  }
+}
+
+export async function fsDeleteVisitors(ids: string[]): Promise<void> {
+  const uniqueIds = Array.from(new Set(ids.map((id) => String(id || '').trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return;
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    for (const id of uniqueIds.slice(i, i + CHUNK_SIZE)) {
+      batch.delete(doc(db, 'visitors', id));
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'visitors');
+    }
   }
 }
 

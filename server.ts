@@ -42,6 +42,7 @@ interface VisitorRecord {
   passCode: string;
   status: 'PENDING' | 'PRE_APPROVED' | 'APPROVED' | 'DENIED' | 'CHECKED_OUT';
   createdAt: number;
+  updatedAt?: number;
   timeLabel: string;
 }
 
@@ -379,6 +380,7 @@ async function startServer() {
       passCode: String(body.passCode || Math.floor(1000 + Math.random() * 9000)),
       status: body.status || 'PENDING',
       createdAt: body.createdAt || now,
+      updatedAt: body.createdAt || now,
       timeLabel: body.timeLabel || formatTime(now),
     };
     dbState.visitors.unshift(record);
@@ -395,10 +397,26 @@ async function startServer() {
       return;
     }
     if (status) {
-      dbState.visitors[idx] = { ...dbState.visitors[idx], status };
+      dbState.visitors[idx] = { ...dbState.visitors[idx], status, updatedAt: Date.now() };
       persistAndBroadcast();
     }
     res.json(dbState.visitors[idx]);
+  });
+
+  app.post('/api/visitors/prune', (req: Request, res: Response) => {
+    const { ids } = req.body as { ids?: string[] };
+    const idSet = new Set(Array.isArray(ids) ? ids.map(String) : []);
+    if (idSet.size === 0) {
+      res.json({ ok: true, deleted: 0 });
+      return;
+    }
+    const before = dbState.visitors.length;
+    dbState.visitors = dbState.visitors.filter((v) => !idSet.has(v.id));
+    const deleted = before - dbState.visitors.length;
+    if (deleted > 0) {
+      persistAndBroadcast();
+    }
+    res.json({ ok: true, deleted });
   });
 
   // Directory CRUD

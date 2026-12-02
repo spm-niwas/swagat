@@ -22,6 +22,7 @@ import type {
 } from '../types/swagat';
 import {
   displayIndianMobile,
+  formatDateTime,
   formatTitleCaseValue,
   isSameUnit,
   isValidIndianMobile,
@@ -35,6 +36,7 @@ interface AdminViewProps {
   visitors: VisitorRecord[];
   directory: DirectoryEntry[];
   housingUnits: string[];
+  onDeleteVisitors: (ids: string[]) => Promise<void>;
   onAddDirectoryEntries: (entries: Array<Omit<DirectoryEntry, 'id'>>) => Promise<void>;
   onUpdateDirectoryEntries: (
     updates: Array<{ id: string; patch: Partial<DirectoryEntry> }>
@@ -68,6 +70,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   visitors,
   directory,
   housingUnits,
+  onDeleteVisitors,
   onAddDirectoryEntries,
   onUpdateDirectoryEntries,
   onAddHousingUnits,
@@ -81,7 +84,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
 }) => {
   const [gateFeedOpen, setGateFeedOpen] = useState(false);
   const [openSection, setOpenSection] = useState<AdminSection>('none');
-  const [usersTab, setUsersTab] = useState<'add' | 'added'>('add');
+  const [showAddUser, setShowAddUser] = useState(false);
+  const prunedVisitorIdsRef = useRef<Set<string>>(new Set());
 
   // Add User Form
   const [newCategory, setNewCategory] = useState<'OFFICE' | 'GUARD'>('OFFICE');
@@ -142,6 +146,39 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const preApprovedCount = visitors.filter((v) => v.status === 'PRE_APPROVED').length;
   const todayDateStr = new Date().toDateString();
   const todayLogs = visitors.filter((v) => new Date(v.createdAt).toDateString() === todayDateStr).length;
+
+  const sortedByLatestActivity = [...visitors].sort(
+    (a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt)
+  );
+
+  const liveGateActivities: VisitorRecord[] = (() => {
+    const seenVisitors = new Set<string>();
+    const latestPerVisitor: VisitorRecord[] = [];
+    for (const v of sortedByLatestActivity) {
+      const phoneDigits = normalizeIndianMobile(v.visitorPhone);
+      const visitorKey = isValidIndianMobile(phoneDigits)
+        ? `PHONE_${phoneDigits}`
+        : `NAME_${v.visitorName.trim().toLowerCase()}`;
+      if (seenVisitors.has(visitorKey)) continue;
+      seenVisitors.add(visitorKey);
+      latestPerVisitor.push(v);
+      if (latestPerVisitor.length >= 50) break;
+    }
+    return latestPerVisitor;
+  })();
+
+  useEffect(() => {
+    if (sortedByLatestActivity.length <= 50) return;
+    const olderIds = sortedByLatestActivity
+      .slice(50)
+      .map((v) => v.id)
+      .filter((id) => !prunedVisitorIdsRef.current.has(id));
+    if (olderIds.length === 0) return;
+    olderIds.forEach((id) => prunedVisitorIdsRef.current.add(id));
+    onDeleteVisitors(olderIds).catch(() => {
+      // Do not retry continuously on transient errors
+    });
+  }, [sortedByLatestActivity, onDeleteVisitors]);
 
   // Consolidate directory entries by Google ID (fallback phone/id for legacy records)
   const consolidated: ConsolidatedUser[] = (() => {
@@ -278,7 +315,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setNewEmail('');
       setNewPhone('');
       setOpenSection('users');
-      setUsersTab('added');
+      setShowAddUser(false);
       onShareInvite(name, emailCheck.email, cleanPhone, assignedUnit);
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Could not register user.');
@@ -541,7 +578,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 Live Gate Activity
               </h3>
               <span className="text-sm font-semibold text-slate-500 dark:text-slate-400 font-mono-tabular">
-                {visitors.length} entries
+                {liveGateActivities.length} {liveGateActivities.length === 1 ? 'entry' : 'entries'}
               </span>
             </div>
             <span className="text-slate-500 dark:text-slate-400 p-1">
@@ -550,28 +587,47 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </button>
 
           {gateFeedOpen && (
-            <div className="max-h-64 overflow-y-auto space-y-2 pr-0.5 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
-              {visitors.length === 0 ? (
+            <div className="max-h-96 overflow-y-auto space-y-2 pr-0.5 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+              {liveGateActivities.length === 0 ? (
                 <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
                   No gate activity recorded yet.
                 </p>
               ) : (
-                visitors.slice(0, 15).map((v) => (
-                  <div
-                    key={v.id}
-                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2 text-sm"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
-                        {v.visitorName}
+                liveGateActivities.map((v) => {
+                  const statusMeta: Record<VisitorRecord['status'], { label: string; cls: string }> = {
+                    PRE_APPROVED: { label: 'Pre-Approved', cls: 'text-blue-700 dark:text-blue-400' },
+                    PENDING: { label: 'Waiting Approval', cls: 'text-amber-700 dark:text-amber-400' },
+                    APPROVED: { label: 'Entered', cls: 'text-emerald-700 dark:text-emerald-400' },
+                    CHECKED_OUT: { label: 'Left', cls: 'text-slate-600 dark:text-slate-300' },
+                    DENIED: { label: 'Denied', cls: 'text-rose-700 dark:text-rose-400' },
+                  };
+                  const activity = statusMeta[v.status] || {
+                    label: v.status.replace('_', ' '),
+                    cls: 'text-slate-700 dark:text-slate-300',
+                  };
+                  const activityAt = v.updatedAt || v.createdAt;
+                  return (
+                    <div
+                      key={v.id}
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 space-y-1 text-sm"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {v.visitorName}
+                        </p>
+                        <span className={`text-sm font-bold shrink-0 ${activity.cls}`}>
+                          {activity.label}
+                        </span>
+                      </div>
+                      <p className="text-slate-500 dark:text-slate-400 truncate">
+                        {v.destination}
                       </p>
-                      <p className="text-slate-500 dark:text-slate-400 truncate">{v.destination}</p>
+                      <p className="text-sm font-medium text-slate-500 dark:text-slate-400 font-mono-tabular">
+                        {formatDateTime(activityAt)}
+                      </p>
                     </div>
-                    <span className="text-sm font-bold text-slate-700 dark:text-slate-300 shrink-0">
-                      {v.status.replace('_', ' ')}
-                    </span>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}
@@ -583,7 +639,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
         {/* 1. Users Toggle */}
         <button
           type="button"
-          onClick={() => setOpenSection((prev) => (prev === 'users' ? 'none' : 'users'))}
+          onClick={() => {
+            setOpenSection((prev) => {
+              const next = prev === 'users' ? 'none' : 'users';
+              if (next === 'users') setShowAddUser(false);
+              return next;
+            });
+          }}
           className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-lg py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
         >
           <span className="flex items-center gap-2.5">
@@ -602,41 +664,29 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
         {openSection === 'users' && (
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
-            {/* 2 Tabs: Add User | Added Users */}
-            <div className="grid grid-cols-2 gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-              <button
-                type="button"
-                onClick={() => setUsersTab('add')}
-                className={`min-h-[40px] px-2 py-2 rounded-lg text-sm font-bold transition ${
-                  usersTab === 'add'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                Add User
-              </button>
-              <button
-                type="button"
-                onClick={() => setUsersTab('added')}
-                className={`min-h-[40px] px-2 py-2 rounded-lg text-sm font-bold transition ${
-                  usersTab === 'added'
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                Added Users ({consolidated.length})
-              </button>
-            </div>
-
-            {usersTab === 'add' && (
+            {showAddUser ? (
               <form onSubmit={handleAddUserSubmit} className="space-y-3">
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
-                    Register Office Staff or Guard
-                  </h3>
-                  <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Sign-in is through Google ID; Mobile is saved for WhatsApp & contact
-                  </p>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="font-bold text-slate-900 dark:text-slate-100 text-lg">
+                      Add User
+                    </h3>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                      Sign-in is through Google ID; Mobile is saved for WhatsApp & contact
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddUser(false);
+                      setEmailError('');
+                      setPhoneError('');
+                    }}
+                    aria-label="Close Add User screen"
+                    className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 shrink-0 transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-800/70 rounded-xl p-3.5 border border-slate-200 dark:border-slate-700 space-y-2.5">
@@ -723,25 +773,54 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono-tabular placeholder:font-sans placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
 
-                  <button
-                    type="submit"
-                    disabled={savingUser}
-                    className="w-full min-h-[46px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-xs transition"
-                  >
-                    {savingUser ? 'Registering...' : 'Register User'}
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={savingUser}
+                      className="flex-1 min-h-[46px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-xs transition"
+                    >
+                      {savingUser ? 'Registering...' : 'Register User'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddUser(false);
+                        setEmailError('');
+                        setPhoneError('');
+                      }}
+                      className="min-h-[46px] px-4 py-3 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm transition"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               </form>
-            )}
-
-            {usersTab === 'added' && (
-              <div className="max-h-[28rem] overflow-y-auto space-y-3 pr-0.5">
-                {consolidated.length === 0 ? (
-                  <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
-                    No users found.
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+                    Added Users ({consolidated.length})
                   </p>
-                ) : (
-                  consolidated.map((item) => {
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingUserKey(null);
+                      setShowAddUser(true);
+                    }}
+                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add User</span>
+                  </button>
+                </div>
+
+                <div className="max-h-[28rem] overflow-y-auto space-y-3 pr-0.5">
+                  {consolidated.length === 0 ? (
+                    <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
+                      No users found.
+                    </p>
+                  ) : (
+                    consolidated.map((item) => {
                     const categoryLabelMap: Record<ConsolidatedUser['category'], { label: string; cls: string }> = {
                       GUARD: { label: 'Security Guard', cls: 'text-amber-700 dark:text-amber-400' },
                       OFFICE_RES: { label: 'Office with Residence', cls: 'text-emerald-700 dark:text-emerald-400' },
@@ -935,8 +1014,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </div>
                     );
                   })
-                )}
-              </div>
+                  )}
+                </div>
+              </>
             )}
           </div>
         )}

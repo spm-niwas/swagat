@@ -41,6 +41,7 @@ export interface VisitorRecord {
   passCode: string;
   status: VisitorStatus;
   createdAt: number;
+  updatedAt?: number;
   timeLabel: string;
 }
 

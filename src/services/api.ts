@@ -72,6 +72,13 @@ export function updateVisitorStatusApi(id: string, status: VisitorStatus): Promi
   });
 }
 
+export function deleteVisitorsApi(ids: string[]): Promise<{ ok: boolean; deleted: number }> {
+  return requestJson<{ ok: boolean; deleted: number }>('/api/visitors/prune', {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
+  });
+}
+
 export function createDirectoryEntriesApi(
   entries: Array<Omit<DirectoryEntry, 'id'>>
 ): Promise<{ created: DirectoryEntry[] }> {
