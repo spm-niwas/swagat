@@ -16,7 +16,7 @@ export const BottomLeftRoleSwitcher: React.FC<BottomLeftRoleSwitcherProps> = ({
   onSelectRole,
 }) => {
   const baseBtn =
-    'min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer';
+    'min-h-[36px] px-3 py-1.5 rounded-xl text-sm font-bold transition inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer';
   const inactiveBtn =
     'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800';
   const activeBtn = 'bg-blue-600 text-white shadow-sm';

@@ -133,11 +133,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   // AI Security Briefing
   const [briefingText, setBriefingText] = useState('');
+  const [briefingError, setBriefingError] = useState('');
   const [briefingLoading, setBriefingLoading] = useState(false);
 
   const officeInside = visitors.filter((v) => v.zone === 'OFFICE' && v.status === 'APPROVED').length;
   const resInside = visitors.filter((v) => v.zone === 'RESIDENTIAL' && v.status === 'APPROVED').length;
   const pendingCount = visitors.filter((v) => v.status === 'PENDING').length;
+  const preApprovedCount = visitors.filter((v) => v.status === 'PRE_APPROVED').length;
+  const todayDateStr = new Date().toDateString();
+  const todayLogs = visitors.filter((v) => new Date(v.createdAt).toDateString() === todayDateStr).length;
 
   // Consolidate directory entries by Google ID (fallback phone/id for legacy records)
   const consolidated: ConsolidatedUser[] = (() => {
@@ -193,16 +197,29 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const handleGenerateBriefing = async () => {
     setBriefingLoading(true);
+    setBriefingError('');
     try {
       const res = await generateSecurityBriefingApi({
         totalLogs: visitors.length,
+        todayLogs,
         officeInside,
         resInside,
         pendingCount,
+        preApprovedCount,
       });
-      setBriefingText(res.text);
+      const cleaned = (res.text || '')
+        .replace(/\*\*(.*?)\*\*/g, '$1')
+        .replace(/__(.*?)__/g, '$1')
+        .replace(/^\s*[-*]\s+/gm, '• ')
+        .trim();
+      if (!cleaned) {
+        throw new Error('AI Briefing returned an empty response. Please try again.');
+      }
+      setBriefingText(cleaned);
     } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Could not generate AI briefing.');
+      const msg = err instanceof Error ? err.message : 'Could not generate AI briefing.';
+      setBriefingError(msg);
+      onShowToast(msg);
     } finally {
       setBriefingLoading(false);
     }
@@ -454,14 +471,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <div className="space-y-2.5">
           <div className="grid grid-cols-3 gap-2.5">
             <div className="bg-blue-600 dark:bg-blue-700 text-white rounded-2xl p-3.5 shadow-sm min-w-0 flex flex-col justify-between">
-              <p className="text-xs font-bold text-blue-100 leading-tight">Office Inside</p>
-              <p className="text-2xl font-extrabold font-mono-tabular mt-1">{officeInside}</p>
-              <p className="text-xs text-blue-100/90 mt-0.5 truncate">Corporate</p>
+              <p className="text-sm font-bold text-blue-100 leading-tight">Office Inside</p>
+              <p className="text-lg font-extrabold font-mono-tabular mt-1">{officeInside}</p>
+              <p className="text-sm text-blue-100/90 mt-0.5 truncate">Corporate</p>
             </div>
             <div className="bg-emerald-600 dark:bg-emerald-700 text-white rounded-2xl p-3.5 shadow-sm min-w-0 flex flex-col justify-between">
-              <p className="text-xs font-bold text-emerald-100 leading-tight">Residential</p>
-              <p className="text-2xl font-extrabold font-mono-tabular mt-1">{resInside}</p>
-              <p className="text-xs text-emerald-100/90 mt-0.5 truncate">Flats</p>
+              <p className="text-sm font-bold text-emerald-100 leading-tight">Residential</p>
+              <p className="text-lg font-extrabold font-mono-tabular mt-1">{resInside}</p>
+              <p className="text-sm text-emerald-100/90 mt-0.5 truncate">Flats</p>
             </div>
             <button
               type="button"
@@ -469,21 +486,44 @@ export const AdminView: React.FC<AdminViewProps> = ({
               disabled={briefingLoading}
               className="bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 active:scale-95 text-slate-900 dark:text-slate-100 rounded-2xl p-3.5 shadow-sm border border-slate-200 dark:border-slate-800 min-w-0 flex flex-col justify-between text-left transition"
             >
-              <p className="text-xs font-bold text-blue-700 dark:text-blue-400 leading-tight">
+              <p className="text-sm font-bold text-blue-700 dark:text-blue-400 leading-tight">
                 AI Briefing
               </p>
               <Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-400 mt-1" />
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {briefingLoading ? 'Loading...' : 'Tap to view'}
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                {briefingLoading ? 'Loading...' : briefingText ? 'Tap to refresh' : 'Tap to view'}
               </p>
             </button>
           </div>
 
-          {(briefingText || briefingLoading) && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 text-xs text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line shadow-sm">
-              {briefingLoading
-                ? 'Analyzing live Office & Residential gate movements...'
-                : briefingText}
+          {(briefingText || briefingLoading || briefingError) && (
+            <div
+              className={`rounded-2xl p-4 text-sm leading-relaxed shadow-sm border ${
+                briefingError && !briefingLoading
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200'
+                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              {briefingLoading ? (
+                <span>Analyzing live Office & Residential gate movements...</span>
+              ) : (
+                <div className="flex items-start justify-between gap-2">
+                  <div className="whitespace-pre-line flex-1 min-w-0">
+                    {briefingError || briefingText}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBriefingText('');
+                      setBriefingError('');
+                    }}
+                    aria-label="Close AI Briefing"
+                    className="p-1.5 -mt-1 -mr-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -497,10 +537,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
           >
             <div className="flex items-center gap-2.5">
               <ClipboardList className="w-4 h-4 text-slate-700 dark:text-slate-300" />
-              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
+              <h3 className="font-bold text-slate-900 dark:text-slate-100 text-lg">
                 Live Gate Activity
               </h3>
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 font-mono-tabular">
+              <span className="text-sm font-semibold text-slate-500 dark:text-slate-400 font-mono-tabular">
                 {visitors.length} entries
               </span>
             </div>
@@ -512,14 +552,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
           {gateFeedOpen && (
             <div className="max-h-64 overflow-y-auto space-y-2 pr-0.5 mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800">
               {visitors.length === 0 ? (
-                <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-4">
+                <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
                   No gate activity recorded yet.
                 </p>
               ) : (
                 visitors.slice(0, 15).map((v) => (
                   <div
                     key={v.id}
-                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 flex items-center justify-between gap-2 text-sm"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="font-bold text-slate-900 dark:text-slate-100 truncate">
@@ -527,7 +567,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </p>
                       <p className="text-slate-500 dark:text-slate-400 truncate">{v.destination}</p>
                     </div>
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
+                    <span className="text-sm font-bold text-slate-700 dark:text-slate-300 shrink-0">
                       {v.status.replace('_', ' ')}
                     </span>
                   </div>
@@ -544,12 +584,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <button
           type="button"
           onClick={() => setOpenSection((prev) => (prev === 'users' ? 'none' : 'users'))}
-          className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
+          className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-lg py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
         >
           <span className="flex items-center gap-2.5">
             <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />
             <span>Users</span>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 font-mono-tabular">
+            <span className="text-sm font-semibold text-slate-500 dark:text-slate-400 font-mono-tabular">
               {consolidated.length}
             </span>
           </span>
@@ -567,7 +607,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setUsersTab('add')}
-                className={`min-h-[40px] px-2 py-2 rounded-lg text-xs font-bold transition ${
+                className={`min-h-[40px] px-2 py-2 rounded-lg text-sm font-bold transition ${
                   usersTab === 'add'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -578,7 +618,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               <button
                 type="button"
                 onClick={() => setUsersTab('added')}
-                className={`min-h-[40px] px-2 py-2 rounded-lg text-xs font-bold transition ${
+                className={`min-h-[40px] px-2 py-2 rounded-lg text-sm font-bold transition ${
                   usersTab === 'added'
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -594,7 +634,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm">
                     Register Office Staff or Guard
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
                     Sign-in is through Google ID; Mobile is saved for WhatsApp & contact
                   </p>
                 </div>
@@ -667,7 +707,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       }`}
                     />
                     {emailError && (
-                      <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1">
+                      <p className="text-sm font-semibold text-rose-600 dark:text-rose-400 px-1">
                         {emailError}
                       </p>
                     )}
@@ -697,7 +737,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
             {usersTab === 'added' && (
               <div className="max-h-[28rem] overflow-y-auto space-y-3 pr-0.5">
                 {consolidated.length === 0 ? (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
+                  <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
                     No users found.
                   </p>
                 ) : (
@@ -720,7 +760,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           key={item.userKey}
                           className="rounded-2xl px-4 py-3.5 border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/30 space-y-2.5"
                         >
-                          <p className="text-xs font-bold text-blue-800 dark:text-blue-300">
+                          <p className="text-sm font-bold text-blue-800 dark:text-blue-300">
                             Edit User Details
                           </p>
                           <input
@@ -755,7 +795,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               }`}
                             />
                             {editEmailError && (
-                              <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1">
+                              <p className="text-sm font-semibold text-rose-600 dark:text-rose-400 px-1">
                                 {editEmailError}
                               </p>
                             )}
@@ -774,7 +814,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               type="button"
                               disabled={savingEdit}
                               onClick={() => handleSaveUserEdit(item)}
-                              className="min-h-[40px] py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold transition"
+                              className="min-h-[40px] py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-bold transition"
                             >
                               {savingEdit ? 'Saving...' : 'Save'}
                             </button>
@@ -785,7 +825,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                 setEditEmailError('');
                                 setEditPhoneError('');
                               }}
-                              className="min-h-[40px] py-2 px-3 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs font-bold transition"
+                              className="min-h-[40px] py-2 px-3 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-sm font-bold transition"
                             >
                               Cancel
                             </button>
@@ -808,20 +848,20 @@ export const AdminView: React.FC<AdminViewProps> = ({
                             <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                               {item.name}
                             </p>
-                            <span className={`text-xs font-semibold shrink-0 ${cat.cls}`}>
+                            <span className={`text-sm font-semibold shrink-0 ${cat.cls}`}>
                               {cat.label}
                             </span>
                           </div>
                           {item.email ? (
-                            <p className="text-xs font-medium text-blue-700 dark:text-blue-400 break-all">
+                            <p className="text-sm font-medium text-blue-700 dark:text-blue-400 break-all">
                               {item.email}
                             </p>
                           ) : (
-                            <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                            <p className="text-sm font-bold text-amber-800 dark:text-amber-300">
                               Google ID required — tap Edit to add
                             </p>
                           )}
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600 dark:text-slate-300">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-slate-600 dark:text-slate-300">
                             {officeLine && <span>{officeLine}</span>}
                             {officeLine && item.phone && (
                               <span className="text-slate-300 dark:text-slate-600">•</span>
@@ -835,7 +875,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         </div>
 
                         {flatLine && (
-                          <div className="text-xs">
+                          <div className="text-sm">
                             <span className="font-semibold text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-1.5">
                               <Home className="w-3.5 h-3.5 shrink-0" />
                               <span>{flatLine}</span>
@@ -855,7 +895,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               setEditPhone(item.phone ? displayIndianMobile(item.phone) : '');
                               setEditPhoneError('');
                             }}
-                            className="min-h-[34px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold transition inline-flex items-center gap-1.5"
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-sm font-bold transition inline-flex items-center gap-1.5"
                           >
                             <Edit3 className="w-3.5 h-3.5" />
                             <span>Edit</span>
@@ -866,7 +906,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               onClick={() =>
                                 onShareInvite(item.name, item.email, item.phone, officeLine || flatLine)
                               }
-                              className="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition inline-flex items-center gap-1.5"
+                              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold transition inline-flex items-center gap-1.5"
                             >
                               <Send className="w-3.5 h-3.5" />
                               <span>Invite</span>
@@ -886,7 +926,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   }),
                               })
                             }
-                            className="min-h-[34px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition inline-flex items-center gap-1.5"
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-sm font-bold transition inline-flex items-center gap-1.5"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>Delete</span>
@@ -905,12 +945,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
         <button
           type="button"
           onClick={() => setOpenSection((prev) => (prev === 'housing' ? 'none' : 'housing'))}
-          className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
+          className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-lg py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
         >
           <span className="flex items-center gap-2.5">
             <Building className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             <span>Housing Units</span>
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 font-mono-tabular">
+            <span className="text-sm font-semibold text-slate-500 dark:text-slate-400 font-mono-tabular">
               {housingUnits.length}
             </span>
           </span>
@@ -924,13 +964,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
         {openSection === 'housing' && (
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
                 Manage campus flats & tag them against hosts
               </p>
               <button
                 type="button"
                 onClick={() => setShowAddHouseBox((prev) => !prev)}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition"
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold inline-flex items-center gap-1.5 shrink-0 transition"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add House</span>
@@ -954,7 +994,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <button
                     type="submit"
                     disabled={savingHouses}
-                    className="flex-1 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs py-2.5 px-3 rounded-xl transition"
+                    className="flex-1 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm py-2.5 px-3 rounded-xl transition"
                   >
                     {savingHouses ? 'Saving...' : 'Save Housing Units'}
                   </button>
@@ -964,7 +1004,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       setShowAddHouseBox(false);
                       setHousingInputText('');
                     }}
-                    className="min-h-[42px] px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition"
+                    className="min-h-[42px] px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm transition"
                   >
                     Cancel
                   </button>
@@ -978,7 +1018,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setHousingTab('tag')}
-                  className={`min-h-[40px] px-2 py-2 rounded-lg text-xs font-bold transition ${
+                  className={`min-h-[44px] px-2 py-1.5 rounded-lg text-sm font-bold leading-tight text-center transition ${
                     housingTab === 'tag'
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -989,7 +1029,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setHousingTab('tagged')}
-                  className={`min-h-[40px] px-2 py-2 rounded-lg text-xs font-bold transition ${
+                  className={`min-h-[44px] px-2 py-1.5 rounded-lg text-sm font-bold leading-tight text-center transition ${
                     housingTab === 'tagged'
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1000,7 +1040,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setHousingTab('houses')}
-                  className={`min-h-[40px] px-2 py-2 rounded-lg text-xs font-bold transition ${
+                  className={`min-h-[44px] px-2 py-1.5 rounded-lg text-sm font-bold leading-tight text-center transition ${
                     housingTab === 'houses'
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -1027,7 +1067,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         }}
                         placeholder="Search host name..."
                         aria-label="Search host name"
-                        className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-8 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-8 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       />
                       {hostSearchQuery && (
                         <button
@@ -1047,7 +1087,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       {hostDropdownOpen && (
                         <div className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                           {filteredTagHosts.length === 0 ? (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-3">
+                            <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-3">
                               No matching hosts found.
                             </p>
                           ) : (
@@ -1076,10 +1116,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   }`}
                                 >
                                   <div className="min-w-0">
-                                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                                       {h.name}
                                     </p>
-                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                    <p className="text-sm text-slate-500 dark:text-slate-400 truncate">
                                       {hostOccupied
                                         ? `Tagged: ${currentFlatsList.join(', ')} · Untag first`
                                         : h.officeRec?.unit || h.email || displayIndianMobile(h.phone)}
@@ -1110,7 +1150,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         }}
                         placeholder="Search housing units..."
                         aria-label="Search created housing units"
-                        className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-8 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-8 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       />
                       {unitSearchQuery && (
                         <button
@@ -1130,7 +1170,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       {unitDropdownOpen && (
                         <div className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                           {filteredHousingUnits.length === 0 ? (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-3">
+                            <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-3">
                               {housingUnits.length === 0
                                 ? 'No housing units created yet.'
                                 : 'No matching housing units.'}
@@ -1163,12 +1203,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                   }`}
                                 >
                                   <div className="min-w-0">
-                                    <p className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1 truncate">
-                                      <Home className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                                    <p className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1 truncate">
+                                      <Home className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                                       <span className="truncate">{unit}</span>
                                     </p>
                                     <p
-                                      className={`text-[11px] truncate ${
+                                      className={`text-sm truncate ${
                                         unitOccupied
                                           ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                                           : 'text-slate-500 dark:text-slate-400'
@@ -1203,7 +1243,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       taggingHost
                     }
                     onClick={handleConfirmTagHost}
-                    className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white font-bold text-xs py-2.5 px-4 rounded-xl transition"
+                    className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 text-white font-bold text-sm py-2.5 px-4 rounded-xl transition"
                   >
                     {taggingHost
                       ? 'Tagging...'
@@ -1221,7 +1261,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               {housingTab === 'tagged' && (
                 <div className="max-h-72 overflow-y-auto space-y-2 pr-0.5">
                   {taggedStaff.length === 0 ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
+                    <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
                       No staff tagged to housing units yet.
                     </p>
                   ) : (
@@ -1230,9 +1270,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         key={staff.userKey}
                         className="rounded-xl px-3 py-2.5 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1"
                       >
-                        <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                           {staff.name}{' '}
-                          <span className="font-normal text-[11px] text-slate-500 dark:text-slate-400">
+                          <span className="font-normal text-sm text-slate-500 dark:text-slate-400">
                             · {staff.officeRec?.unit || (staff.category === 'RESIDENT' ? 'Resident Host' : 'Office Staff')}
                             {staff.email ? ` · ${staff.email}` : ''}
                           </span>
@@ -1244,8 +1284,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               key={resEntry.id}
                               className="flex items-center justify-between gap-2"
                             >
-                              <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1 truncate">
-                                <Home className="w-3 h-3 shrink-0" />
+                              <span className="text-sm font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1 truncate">
+                                <Home className="w-3.5 h-3.5 shrink-0" />
                                 <span className="truncate">{resEntry.unit}</span>
                               </span>
                               <button
@@ -1258,7 +1298,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     onConfirm: () => onDeleteDirectoryEntry(resEntry.id),
                                   })
                                 }
-                                className="min-h-[28px] px-2.5 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-[11px] font-bold shrink-0 transition"
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-sm font-bold shrink-0 transition"
                               >
                                 Untag
                               </button>
@@ -1273,7 +1313,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
               {housingTab === 'houses' && (
                 <div className="max-h-72 overflow-y-auto space-y-2 pr-0.5">
                   {housingUnits.length === 0 ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
+                    <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-6 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700">
                       No houses added yet. Tap Add House above.
                     </p>
                   ) : (
@@ -1289,12 +1329,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           className="rounded-2xl p-3 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
+                            <p className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
                               <Home className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
                               <span className="truncate">{unit}</span>
                             </p>
                             <p
-                              className={`text-[11px] truncate mt-0.5 ${
+                              className={`text-sm truncate mt-0.5 ${
                                 primaryEntries.length > 0
                                   ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
                                   : 'text-slate-500 dark:text-slate-400'

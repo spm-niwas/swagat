@@ -37,16 +37,13 @@ export const LoginView: React.FC<LoginViewProps> = ({
           ) : (
             <div className="flex flex-col items-center justify-center text-blue-600 dark:text-blue-400 px-2">
               <Building2 className="w-8 h-8 mb-1" />
-              <span className="text-[11px] font-bold tracking-wider">Logo</span>
+              <span className="text-sm font-bold tracking-wider">Logo</span>
             </div>
           )}
         </div>
 
         <div className="space-y-1">
-          <p className="text-xs font-bold uppercase tracking-[0.26em] text-blue-600 dark:text-blue-400">
-            SPM NIWAS
-          </p>
-          <h2 className="font-swagat text-4xl font-black text-slate-900 dark:text-slate-50 leading-tight">
+          <h2 className="font-swagat text-lg font-black text-slate-900 dark:text-slate-50 leading-tight">
             Swagat
           </h2>
           <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">
@@ -55,7 +52,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
 
         <div className="w-full bg-white dark:bg-slate-900 rounded-3xl p-5 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3.5 text-left">
-          <p className="text-xs text-slate-600 dark:text-slate-300 text-center leading-relaxed">
+          <p className="text-sm text-slate-600 dark:text-slate-300 text-center leading-relaxed">
             Sign in with your registered Google ID for Host, Guard, or Admin access.
           </p>
 
@@ -87,7 +84,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           </button>
 
           {authError && (
-            <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3 text-xs text-rose-800 dark:text-rose-200 space-y-2">
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3 text-sm text-rose-800 dark:text-rose-200 space-y-2">
               <div className="flex items-start gap-2 font-semibold leading-relaxed">
                 <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                 <span>{authError}</span>
@@ -97,7 +94,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   type="button"
                   disabled={googleLoading}
                   onClick={onSwitchGoogleAccount}
-                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-white hover:bg-rose-100/70 dark:bg-slate-900 dark:hover:bg-rose-900/40 text-rose-900 dark:text-rose-200 border border-rose-300 dark:border-rose-800 font-bold text-xs transition inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-white hover:bg-rose-100/70 dark:bg-slate-900 dark:hover:bg-rose-900/40 text-rose-900 dark:text-rose-200 border border-rose-300 dark:border-rose-800 font-bold text-sm transition inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Switch Google Account</span>
@@ -108,7 +105,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
       </div>
 
-      <p className="text-center text-xs text-slate-500 dark:text-slate-400 font-semibold pt-4 relative z-10">
+      <p className="text-center text-sm text-slate-500 dark:text-slate-400 font-semibold pt-4 relative z-10">
         SPM NIWAS Secure Campus Access
       </p>
     </section>

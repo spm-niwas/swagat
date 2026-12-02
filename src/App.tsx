@@ -953,7 +953,7 @@ export default function App() {
                   <h2 className="text-lg font-bold text-slate-900 dark:text-slate-50">
                     Mobile Device Required
                   </h2>
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                     {currentRole === 'guard' ? 'Guard Gate Console' : 'Host Portal'} can only be
                     opened on a mobile phone. Please open Swagat on your mobile device.
                   </p>
@@ -967,7 +967,7 @@ export default function App() {
                       handleLogout();
                     }
                   }}
-                  className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-3 rounded-xl transition"
+                  className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm py-3 rounded-xl transition"
                 >
                   {session.role === 'admin' || session.role === 'superadmin'
                     ? 'Back to Admin Dashboard'
@@ -1165,7 +1165,7 @@ export default function App() {
 
       {/* Global Toast Notification Banner (always above modals) */}
       {toastMessage && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-[398px] bg-slate-900 dark:bg-slate-800 text-white text-xs font-semibold px-4 py-3 rounded-2xl shadow-xl border border-slate-700 z-[70] flex items-center justify-between">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-[398px] bg-slate-900 dark:bg-slate-800 text-white text-sm font-semibold px-4 py-3 rounded-2xl shadow-xl border border-slate-700 z-[70] flex items-center justify-between">
           <span>{toastMessage}</span>
         </div>
       )}

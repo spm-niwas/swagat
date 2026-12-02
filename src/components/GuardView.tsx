@@ -278,19 +278,19 @@ export const GuardView: React.FC<GuardViewProps> = ({
           <button
             type="button"
             onClick={() => setShowGateLog(false)}
-            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-xs font-bold transition"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-bold transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Gate Check-In</span>
           </button>
-          <span className="text-xs font-bold font-mono-tabular text-slate-500 dark:text-slate-400">
+          <span className="text-sm font-bold font-mono-tabular text-slate-500 dark:text-slate-400">
             {visitors.length} entries
           </span>
         </div>
 
         <div className="space-y-2.5">
           {visitors.length === 0 ? (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center text-xs text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800">
               No gate entries recorded yet today.
             </div>
           ) : (
@@ -312,7 +312,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
                         <span
                           className={
                             isOffice
@@ -325,27 +325,27 @@ export const GuardView: React.FC<GuardViewProps> = ({
                         <span> · </span>
                         <span className="font-mono-tabular">{v.timeLabel}</span>
                       </p>
-                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm mt-0.5">
+                      <h4 className="font-bold text-slate-900 dark:text-slate-100 text-lg mt-0.5">
                         {v.visitorName}{' '}
-                        <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                        <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
                           ({v.visitorType})
                         </span>
                       </h4>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                      <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
                         To: <strong className="text-slate-900 dark:text-slate-100">{v.destination}</strong>
                       </p>
                       {v.vehicleNumber && (
-                        <p className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
+                        <p className="text-sm font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
                           Vehicle: {v.vehicleNumber}
                         </p>
                       )}
                       {v.idProof && (
-                        <p className="text-xs font-mono-tabular text-blue-700 dark:text-blue-400 mt-0.5">
+                        <p className="text-sm font-mono-tabular text-blue-700 dark:text-blue-400 mt-0.5">
                           ID: {v.idProof}
                         </p>
                       )}
                     </div>
-                    <span className={`text-xs font-bold shrink-0 font-mono-tabular ${st.cls}`}>
+                    <span className={`text-sm font-bold shrink-0 font-mono-tabular ${st.cls}`}>
                       {st.text}
                     </span>
                   </div>
@@ -355,14 +355,14 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenPassModal(v)}
-                        className="flex-1 min-h-[40px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-xs py-2 rounded-xl transition"
+                        className="flex-1 min-h-[40px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm py-2 rounded-xl transition"
                       >
                         View Pass
                       </button>
                       <button
                         type="button"
                         onClick={() => onUpdateVisitorStatus(v.id, 'CHECKED_OUT')}
-                        className="flex-1 min-h-[40px] bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 font-bold text-xs py-2 rounded-xl transition"
+                        className="flex-1 min-h-[40px] bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 font-bold text-sm py-2 rounded-xl transition"
                       >
                         Check Out
                       </button>
@@ -374,7 +374,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onUpdateVisitorStatus(v.id, 'APPROVED')}
-                        className="w-full min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2 rounded-xl transition"
+                        className="w-full min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm py-2 rounded-xl transition"
                       >
                         Check In Guest (OTP {v.passCode})
                       </button>
@@ -396,11 +396,11 @@ export const GuardView: React.FC<GuardViewProps> = ({
         onSubmit={handleVerifyOtp}
         className="bg-blue-600 dark:bg-blue-700 rounded-2xl p-4 text-white shadow-sm"
       >
-        <div className="flex items-center justify-between mb-2.5">
-          <span className="text-xs font-bold uppercase tracking-wider text-blue-100">
+        <div className="flex items-center justify-between mb-2.5 gap-2">
+          <span className="text-sm font-bold uppercase tracking-wider text-blue-100">
             Pre-Approved Entry Code
           </span>
-          <span className="text-xs font-semibold text-blue-100">Fast-Track</span>
+          <span className="text-sm font-semibold text-blue-100 shrink-0">Fast-Track</span>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -411,11 +411,11 @@ export const GuardView: React.FC<GuardViewProps> = ({
             onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
             placeholder="OTP"
             aria-label="Pre-approved 4-digit OTP"
-            className="w-[92px] sm:w-[108px] shrink-0 min-h-[44px] bg-white/15 border border-white/30 rounded-xl px-2.5 py-2.5 text-sm font-bold font-mono-tabular tracking-widest placeholder-blue-100 text-white text-center focus:outline-none focus:ring-2 focus:ring-white"
+            className="w-[88px] sm:w-[108px] shrink-0 min-h-[44px] bg-white/15 border border-white/30 rounded-xl px-2.5 py-2.5 text-sm font-bold font-mono-tabular tracking-widest placeholder-blue-100 text-white text-center focus:outline-none focus:ring-2 focus:ring-white"
           />
           <button
             type="submit"
-            className="min-h-[44px] bg-white text-blue-700 font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-xs hover:bg-blue-50 active:scale-95 transition shrink-0"
+            className="min-h-[44px] bg-white text-blue-700 font-bold text-sm px-4 py-2.5 rounded-xl shadow-xs hover:bg-blue-50 active:scale-95 transition shrink-0"
           >
             Verify
           </button>
@@ -425,7 +425,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
               if (!onEnforceGeofence()) return;
               setQrScannerOpen(true);
             }}
-            className="flex-1 min-w-[96px] min-h-[44px] bg-slate-900/90 hover:bg-slate-900 text-white border border-white/25 font-bold text-xs sm:text-sm px-3 py-2.5 rounded-xl shadow-xs active:scale-95 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+            className="flex-1 min-w-[96px] min-h-[44px] bg-slate-900/90 hover:bg-slate-900 text-white border border-white/25 font-bold text-sm px-3 py-2.5 rounded-xl shadow-xs active:scale-95 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <QrCode className="w-4 h-4 shrink-0" />
             <span>Scan QR</span>
@@ -457,7 +457,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       <XCircle className="w-4 h-4 text-rose-700 dark:text-rose-400 shrink-0" />
                     )}
                     <h3
-                      className={`text-xs font-extrabold uppercase tracking-wider ${
+                      className={`text-sm font-extrabold uppercase tracking-wider ${
                         isApproved
                           ? 'text-emerald-900 dark:text-emerald-200'
                           : 'text-rose-900 dark:text-rose-200'
@@ -467,7 +467,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                     </h3>
                   </div>
                   <span
-                    className={`text-[11px] font-bold ${
+                    className={`text-sm font-bold shrink-0 ${
                       isApproved
                         ? 'text-emerald-700 dark:text-emerald-400'
                         : 'text-rose-700 dark:text-rose-400'
@@ -485,7 +485,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
+                    <p className="text-sm font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap">
                       <span
                         className={`inline-flex items-center gap-1 font-bold ${
                           isOffice
@@ -511,18 +511,18 @@ export const GuardView: React.FC<GuardViewProps> = ({
                         </>
                       )}
                     </p>
-                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm mt-0.5">
+                    <h4 className="font-bold text-slate-900 dark:text-slate-100 text-lg mt-0.5">
                       {v.visitorName}{' '}
-                      <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
+                      <span className="text-sm font-normal text-slate-500 dark:text-slate-400">
                         ({v.visitorType})
                       </span>
                     </h4>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
                       {isApproved ? 'Approved by:' : 'Rejected by:'}{' '}
                       <strong className="text-slate-900 dark:text-slate-100">{v.destination}</strong>
                     </p>
                     {(v.vehicleNumber || v.idProof) && (
-                      <p className="text-xs font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
+                      <p className="text-sm font-mono-tabular text-slate-500 dark:text-slate-400 mt-0.5">
                         {v.vehicleNumber ? `Vehicle: ${v.vehicleNumber}` : ''}
                         {v.vehicleNumber && v.idProof ? ' · ' : ''}
                         {v.idProof ? `ID: ${v.idProof}` : ''}
@@ -535,7 +535,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenPassModal(v)}
-                        className="flex-1 min-h-[38px] bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
+                        className="flex-1 min-h-[40px] bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 font-bold text-sm px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
                       >
                         <QrCode className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                         <span>View Pass</span>
@@ -543,7 +543,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => dismissDecisionBanner(v.id)}
-                        className="flex-1 min-h-[38px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
+                        className="flex-1 min-h-[40px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                         <span>Allow & Clear</span>
@@ -554,7 +554,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       <button
                         type="button"
                         onClick={() => dismissDecisionBanner(v.id)}
-                        className="w-full min-h-[38px] bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800 font-bold text-xs px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
+                        className="w-full min-h-[40px] bg-rose-100 hover:bg-rose-200 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-900 dark:text-rose-200 border border-rose-200 dark:border-rose-800 font-bold text-sm px-3 py-2 rounded-xl transition flex items-center justify-center gap-1.5"
                       >
                         <XCircle className="w-3.5 h-3.5 text-rose-700 dark:text-rose-400" />
                         <span>Acknowledge & Clear</span>
@@ -573,14 +573,14 @@ export const GuardView: React.FC<GuardViewProps> = ({
         onSubmit={handleWalkInSubmit}
         className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-4"
       >
-        <h2 className="font-bold text-slate-900 dark:text-slate-100 text-base">Walk-in Visitor</h2>
+        <h2 className="font-bold text-slate-900 dark:text-slate-100 text-lg">Walk-in Visitor</h2>
 
         {/* Zone Access Control Selector */}
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => handleZoneChange('OFFICE')}
-            className={`min-h-[44px] p-3 rounded-xl border-2 font-bold text-xs flex items-center justify-center gap-2 transition ${
+            className={`min-h-[44px] p-3 rounded-xl border-2 font-bold text-sm flex items-center justify-center gap-2 transition ${
               selectedZone === 'OFFICE'
                 ? 'border-blue-600 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/60 dark:text-blue-100'
                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -592,7 +592,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
           <button
             type="button"
             onClick={() => handleZoneChange('RESIDENTIAL')}
-            className={`min-h-[44px] p-3 rounded-xl border-2 font-bold text-xs flex items-center justify-center gap-2 transition ${
+            className={`min-h-[44px] p-3 rounded-xl border-2 font-bold text-sm flex items-center justify-center gap-2 transition ${
               selectedZone === 'RESIDENTIAL'
                 ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-100'
                 : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
@@ -640,7 +640,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
           {dropdownOpen && (
             <div className="absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg z-30 divide-y divide-slate-100 dark:divide-slate-800">
               {filteredLabels.length === 0 ? (
-                <div className="px-3.5 py-3 text-xs text-slate-500 dark:text-slate-400">
+                <div className="px-3.5 py-3 text-sm text-slate-500 dark:text-slate-400">
                   No matching unit or host found.
                 </div>
               ) : (
@@ -653,7 +653,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
                       setSelectedDestination(label);
                       setDropdownOpen(false);
                     }}
-                    className="w-full text-left px-3.5 py-2.5 min-h-[42px] text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-blue-50 dark:hover:bg-slate-800 transition block"
+                    className="w-full text-left px-3.5 py-2.5 min-h-[42px] text-sm font-semibold text-slate-800 dark:text-slate-100 hover:bg-blue-50 dark:hover:bg-slate-800 transition block"
                   >
                     {label}
                   </button>
@@ -714,7 +714,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
         <button
           type="submit"
           disabled={submitting}
-          className="w-full min-h-[48px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 active:scale-[0.99] text-white font-bold text-base py-3 rounded-xl shadow-sm transition flex items-center justify-center gap-2"
+          className="w-full min-h-[48px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 active:scale-[0.99] text-white font-bold text-sm py-3 rounded-xl shadow-sm transition flex items-center justify-center gap-2"
         >
           <span>{submitting ? 'Sending...' : 'Request Host Approval'}</span>
           <ArrowRight className="w-4 h-4" />
@@ -733,7 +733,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
           </span>
           <div className="text-left">
             <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Live Gate Log</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-sm text-slate-500 dark:text-slate-400">
               {visitors.length} entries · Active passes, approvals & check-outs
             </p>
           </div>

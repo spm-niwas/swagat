@@ -221,7 +221,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({ open, onClose, o
         <div className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 px-4 py-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <QrCode className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-            <h3 className="text-sm font-bold">Scan Pre-Approved QR Pass</h3>
+            <h3 className="text-lg font-bold">Scan Pre-Approved QR Pass</h3>
           </div>
           <button
             type="button"
@@ -257,12 +257,12 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({ open, onClose, o
             {cameraStatus !== 'active' && (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-5 gap-2.5 text-slate-200">
                 <Camera className="w-8 h-8 text-blue-300" />
-                <p className="text-xs font-medium leading-relaxed">{statusMessage}</p>
+                <p className="text-sm font-medium leading-relaxed">{statusMessage}</p>
                 {cameraStatus === 'unavailable' && (
                   <button
                     type="button"
                     onClick={() => setRetryTick((t) => t + 1)}
-                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition"
+                    className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold transition"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Retry Camera</span>
@@ -273,18 +273,18 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({ open, onClose, o
           </div>
 
           {errorDetail && (
-            <p className="text-xs font-semibold text-rose-700 dark:text-rose-200 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 rounded-xl px-3 py-2 text-center">
+            <p className="text-sm font-semibold text-rose-700 dark:text-rose-200 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/70 rounded-xl px-3 py-2 text-center">
               {errorDetail}
             </p>
           )}
 
           {cameraStatus === 'active' && (
-            <p className="text-xs text-slate-500 dark:text-slate-400 text-center font-medium">
+            <p className="text-sm text-slate-500 dark:text-slate-400 text-center font-medium">
               {statusMessage}
             </p>
           )}
 
-          <label className="cursor-pointer w-full min-h-[44px] bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-950/80 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-800/70 font-bold text-xs py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-2">
+          <label className="cursor-pointer w-full min-h-[44px] bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-950/80 text-blue-800 dark:text-blue-200 border border-blue-200 dark:border-blue-800/70 font-bold text-sm py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-2">
             <ImagePlus className="w-4 h-4 shrink-0" />
             <span>Snap / Upload QR Photo</span>
             <input

@@ -40,14 +40,14 @@ export class ErrorBoundary extends React.Component<
               <h2 className="font-bold text-slate-900 dark:text-slate-100 text-lg">
                 Something went wrong
               </h2>
-              <p className="text-xs text-slate-600 dark:text-slate-400 break-words">
+              <p className="text-sm text-slate-600 dark:text-slate-400 break-words">
                 {this.state.message}
               </p>
             </div>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2.5 px-4 rounded-xl inline-flex items-center justify-center gap-2 transition"
+              className="w-full min-h-[44px] bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-2.5 px-4 rounded-xl inline-flex items-center justify-center gap-2 transition"
             >
               <RotateCcw className="w-4 h-4" />
               <span>Reload App</span>

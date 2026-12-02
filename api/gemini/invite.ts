@@ -10,13 +10,18 @@ interface VercelRes {
   json: (data: unknown) => void;
 }
 
-function isTransientOverloadError(err: unknown): boolean {
+function isTransientOrTimeoutError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
-  return /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|try again later/i.test(msg);
+  return /503|429|504|408|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|high demand|overloaded|timed out|try again later/i.test(
+    msg
+  );
 }
 
 function formatGeminiError(err: unknown, fallback: string): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : String(err || '');
+  if (/timed out|DEADLINE_EXCEEDED|504|408/i.test(raw)) {
+    return { status: 504, message: 'AI Invite took too long to respond. Please try again.' };
+  }
   if (/503|UNAVAILABLE|high demand|overloaded/i.test(raw)) {
     return { status: 503, message: 'AI Invite is temporarily busy. Please try again in a few seconds.' };
   }
@@ -27,6 +32,22 @@ function formatGeminiError(err: unknown, fallback: string): { status: number; me
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 export default async function handler(req: VercelReq, res: VercelRes) {
   if (req.method !== 'POST') {
@@ -51,9 +72,8 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     const contents = `Write a warm, polite 2-sentence WhatsApp gate pass invitation for ${guestName || 'Guest'} visiting ${destination || 'SPM NIWAS'} at SPM NIWAS. Gate OTP is *${otp || '0000'}*. ${note ? 'Additional note: ' + note : ''}`;
 
     const attempts = [
-      { model: 'gemini-4-hydrogen', delayMs: 0, useLowThinking: true },
-      { model: 'gemini-4-hydrogen', delayMs: 500, useLowThinking: true },
-      { model: 'gemini-3.1-flash-lite', delayMs: 250, useLowThinking: false },
+      { model: 'gemini-4-hydrogen', delayMs: 0, timeoutMs: 4200, useLowThinking: true },
+      { model: 'gemini-3.1-flash-lite', delayMs: 100, timeoutMs: 3800, useLowThinking: false },
     ];
 
     let response;
@@ -61,18 +81,22 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     for (const attempt of attempts) {
       if (attempt.delayMs > 0) await sleep(attempt.delayMs);
       try {
-        response = await ai.models.generateContent({
-          model: attempt.model,
-          contents,
-          ...(attempt.useLowThinking
-            ? { config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } }
-            : {}),
-        });
+        response = await withTimeout(
+          ai.models.generateContent({
+            model: attempt.model,
+            contents,
+            ...(attempt.useLowThinking
+              ? { config: { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } }
+              : {}),
+          }),
+          attempt.timeoutMs,
+          attempt.model
+        );
         lastErr = null;
         break;
       } catch (err) {
         lastErr = err;
-        if (!isTransientOverloadError(err)) throw err;
+        if (!isTransientOrTimeoutError(err)) throw err;
       }
     }
     if (!response && lastErr) throw lastErr;

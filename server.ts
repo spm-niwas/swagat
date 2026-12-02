@@ -222,13 +222,21 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
-function isTransientOverloadError(err: unknown): boolean {
+function isTransientOrTimeoutError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
-  return /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|try again later/i.test(msg);
+  return /503|429|504|408|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|high demand|overloaded|timed out|try again later/i.test(
+    msg
+  );
 }
 
 function formatGeminiError(err: unknown, fallback: string): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : String(err || '');
+  if (/timed out|DEADLINE_EXCEEDED|504|408/i.test(raw)) {
+    return {
+      status: 504,
+      message: 'AI service took too long to respond. Please try again.',
+    };
+  }
   if (/503|UNAVAILABLE|high demand|overloaded/i.test(raw)) {
     return {
       status: 503,
@@ -252,14 +260,39 @@ function formatGeminiError(err: unknown, fallback: string): { status: number; me
   return { status: 500, message: raw || fallback };
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function cleanPlainBriefing(raw: string): string {
+  return raw
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 async function generateWithFallback(
   ai: GoogleGenAI,
   params: Omit<GenerateContentParameters, 'model'>
 ) {
-  const attempts: Array<{ model: string; delayMs: number; useLowThinking: boolean }> = [
-    { model: 'gemini-4-hydrogen', delayMs: 0, useLowThinking: true },
-    { model: 'gemini-4-hydrogen', delayMs: 600, useLowThinking: true },
-    { model: 'gemini-3.1-flash-lite', delayMs: 250, useLowThinking: false },
+  const attempts: Array<{ model: string; delayMs: number; timeoutMs: number; useLowThinking: boolean }> = [
+    { model: 'gemini-4-hydrogen', delayMs: 0, timeoutMs: 4500, useLowThinking: true },
+    { model: 'gemini-3.1-flash-lite', delayMs: 150, timeoutMs: 4000, useLowThinking: false },
+    { model: 'gemini-4-hydrogen', delayMs: 250, timeoutMs: 4500, useLowThinking: true },
   ];
   let lastErr: unknown = null;
   for (const attempt of attempts) {
@@ -267,19 +300,23 @@ async function generateWithFallback(
       await new Promise((resolve) => setTimeout(resolve, attempt.delayMs));
     }
     try {
-      return await ai.models.generateContent({
-        ...params,
-        model: attempt.model,
-        config: {
-          ...(params.config || {}),
-          ...(attempt.useLowThinking
-            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-            : {}),
-        },
-      });
+      return await withTimeout(
+        ai.models.generateContent({
+          ...params,
+          model: attempt.model,
+          config: {
+            ...(params.config || {}),
+            ...(attempt.useLowThinking
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              : {}),
+          },
+        }),
+        attempt.timeoutMs,
+        attempt.model
+      );
     } catch (err) {
       lastErr = err;
-      if (!isTransientOverloadError(err)) throw err;
+      if (!isTransientOrTimeoutError(err)) throw err;
     }
   }
   throw lastErr;
@@ -544,17 +581,27 @@ async function startServer() {
 
   app.post('/api/gemini/briefing', async (req: Request, res: Response) => {
     try {
-      const { totalLogs, officeInside, resInside, pendingCount } = req.body as {
-        totalLogs: number;
-        officeInside: number;
-        resInside: number;
-        pendingCount: number;
+      const {
+        totalLogs = 0,
+        todayLogs,
+        officeInside = 0,
+        resInside = 0,
+        pendingCount = 0,
+        preApprovedCount = 0,
+      } = req.body as {
+        totalLogs?: number;
+        todayLogs?: number;
+        officeInside?: number;
+        resInside?: number;
+        pendingCount?: number;
+        preApprovedCount?: number;
       };
+      const effectiveTodayLogs = typeof todayLogs === 'number' ? todayLogs : totalLogs;
       const ai = getGeminiClient();
       const response = await generateWithFallback(ai, {
-        contents: `Provide a concise 3-bullet executive security briefing for SPM NIWAS campus based on today's live metrics: Total logs today: ${totalLogs}, Corporate Office inside: ${officeInside}, Residential Wing inside: ${resInside}, Pending gate approvals: ${pendingCount}. Keep each bullet sharp and actionable.`,
+        contents: `Provide a concise 3-bullet executive security briefing for SPM NIWAS campus using these live metrics: Today's gate entries: ${effectiveTodayLogs} (${totalLogs} total records), Corporate Office visitors inside now: ${officeInside}, Residential Wing visitors inside now: ${resInside}, Pending walk-in approvals: ${pendingCount}, Upcoming pre-approved passes: ${preApprovedCount}. Rules: plain text only (no Markdown, no ** bold, no * bullets, no intro line). Start each of the 3 lines with "• " and keep total length under 70 words.`,
       });
-      res.json({ text: (response.text ?? '').trim() });
+      res.json({ text: cleanPlainBriefing(response.text ?? '') });
     } catch (err) {
       const formatted = formatGeminiError(err, 'Failed to generate security briefing.');
       res.status(formatted.status).json({ error: formatted.message });

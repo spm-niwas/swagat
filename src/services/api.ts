@@ -13,7 +13,11 @@ async function requestJson<T>(url: string, options?: RequestInit): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    let msg = (data as { error?: string }).error || `Request failed (${res.status})`;
+    let msg =
+      (data as { error?: string }).error ||
+      (res.status === 504
+        ? 'Request timed out. Please try again.'
+        : `Request failed (${res.status})`);
     if (typeof msg === 'string' && msg.trim().startsWith('{')) {
       try {
         const nested = JSON.parse(msg) as { error?: { message?: string } };
@@ -161,9 +165,11 @@ export function draftAiInviteApi(payload: {
 
 export function generateSecurityBriefingApi(payload: {
   totalLogs: number;
+  todayLogs?: number;
   officeInside: number;
   resInside: number;
   pendingCount: number;
+  preApprovedCount?: number;
 }): Promise<{ text: string }> {
   return requestJson<{ text: string }>('/api/gemini/briefing', {
     method: 'POST',

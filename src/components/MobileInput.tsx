@@ -85,7 +85,7 @@ export const MobileInput: React.FC<MobileInputProps> = ({
       />
       {activeError && (
         <p
-          className={`text-[11px] font-semibold text-rose-600 dark:text-rose-400 px-1 ${
+          className={`text-sm font-semibold text-rose-600 dark:text-rose-400 px-1 ${
             errorAlign === 'center' ? 'text-center' : 'text-left'
           } ${errorClassName}`.trim()}
         >

@@ -86,6 +86,7 @@ export interface ConfirmDialogConfig {
   title: string;
   message: string;
   confirmLabel?: string;
+  requiredText?: string;
   icon?: string;
   onConfirm: () => Promise<void> | void;
 }

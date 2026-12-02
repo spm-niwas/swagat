@@ -115,11 +115,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             )}
           </div>
           <div className="min-w-0">
-            <h1 className="font-swagat text-base font-black text-slate-900 dark:text-slate-50 tracking-wider truncate whitespace-nowrap">
+            <h1 className="font-swagat text-lg font-black text-slate-900 dark:text-slate-50 tracking-wider truncate whitespace-nowrap leading-tight">
               Swagat
             </h1>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
-              SPM NIWAS · Guest Welcome
+            <p className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate leading-tight">
+              Guest Welcome App
             </p>
           </div>
         </div>
@@ -129,7 +129,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               onClick={() => onSwitchRole(isDirector ? 'superadmin' : 'admin')}
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 dark:text-amber-300 dark:border-amber-800 text-xs font-bold transition whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 dark:text-amber-300 dark:border-amber-800 text-sm font-bold transition whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{isDirector ? 'Super Admin' : 'Admin'}</span>
@@ -140,7 +140,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               onClick={() => onSwitchRole('host')}
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800 text-xs font-bold transition whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800 text-sm font-bold transition whitespace-nowrap shrink-0"
             >
               <Smartphone className="w-3.5 h-3.5" />
               <span>My Host</span>
@@ -151,7 +151,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             <button
               type="button"
               onClick={() => onSwitchRole(currentRole === 'guard' ? 'host' : 'guard')}
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 dark:text-blue-300 dark:border-blue-800 text-xs font-bold transition whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 dark:text-blue-300 dark:border-blue-800 text-sm font-bold transition whitespace-nowrap shrink-0"
             >
               <Smartphone className="w-3.5 h-3.5" />
               <span>{currentRole === 'guard' ? 'My Host' : 'Gate'}</span>
@@ -180,7 +180,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
 
           {menuOpen && session && (
-            <div className="absolute right-0 top-12 w-64 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-4 z-50 space-y-3 font-sans text-xs font-medium text-slate-700 dark:text-slate-200">
+            <div className="absolute right-0 top-12 w-72 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-800 p-4 z-50 space-y-3 font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
               <div className="flex items-start gap-3">
                 <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
                   {session.photoUrl && !avatarFailed ? (
@@ -192,35 +192,35 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <span className="font-sans text-xs font-medium text-slate-700 dark:text-slate-200">
+                    <span className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
                       {(session.name || session.email || 'U').trim().charAt(0).toUpperCase()}
                     </span>
                   )}
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-sans text-xs font-medium text-slate-700 dark:text-slate-200 break-words">
+                  <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200 break-words">
                     {session.name}
                   </p>
-                  <p className="font-sans text-xs font-medium text-slate-700 dark:text-slate-200">
+                  <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
                     {details.category}
                   </p>
                   {session.email && (
-                    <p className="font-sans text-xs font-medium text-slate-700 dark:text-slate-200 break-all">
+                    <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200 break-all">
                       {session.email}
                     </p>
                   )}
                   {session.phone && (
-                    <p className="font-sans text-xs font-medium text-slate-700 dark:text-slate-200">
+                    <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200">
                       Mobile: {displayIndianMobile(session.phone)}
                     </p>
                   )}
                   {details.unitText && (
-                    <p className="font-sans text-xs font-medium text-slate-700 dark:text-slate-200 break-words">
+                    <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200 break-words">
                       Unit: {details.unitText}
                     </p>
                   )}
                   {details.flatText && (
-                    <p className="font-sans text-xs font-medium text-slate-700 dark:text-slate-200 break-words">
+                    <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200 break-words">
                       {details.flatText}
                     </p>
                   )}
