@@ -2,27 +2,22 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Copy,
-  Crown,
   Download,
   MapPin,
   QrCode,
   Send,
-  Settings,
   Share2,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import type {
   ConfirmDialogConfig,
   GuardGpsPopupState,
-  UserSession,
   VisitorRecord,
 } from '../types/swagat';
 import {
   displayIndianMobile,
   isValidIndianMobile,
   normalizeIndianMobile,
-  SUPERADMIN_EMAIL,
 } from '../utils/formatters';
 import {
   copyQrPassImage,
@@ -131,78 +126,7 @@ export const PassModal: React.FC<{
   );
 };
 
-/* 2. Account Settings Modal */
-export const SettingsModal: React.FC<{
-  open: boolean;
-  session: UserSession | null;
-  onClose: () => void;
-}> = ({ open, session, onClose }) => {
-  if (!open) return null;
-
-  const roleLabels: Record<string, string> = {
-    superadmin: 'Super Admin',
-    admin: 'Campus Admin',
-    guard: 'Security Guard',
-    host: 'Host / Resident',
-  };
-
-  return (
-    <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white rounded-3xl p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
-            <Settings className="w-4 h-4 text-slate-700" />
-            <span>Account Settings</span>
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl bg-slate-100 text-slate-500"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {session && (
-          <div className="bg-indigo-50/75 border border-indigo-200 rounded-2xl p-4 space-y-2">
-            <p className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
-              {session.role === 'superadmin' ? (
-                <Crown className="w-3.5 h-3.5 text-amber-600" />
-              ) : (
-                <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-              )}
-              <span>Google Account Authentication</span>
-            </p>
-            <p className="text-xs text-slate-700 leading-relaxed">
-              Signed in as <strong className="break-all">{session.email || SUPERADMIN_EMAIL}</strong>{' '}
-              ({roleLabels[session.role] || 'Member'}).
-            </p>
-            {session.phone && (
-              <p className="text-xs text-slate-600 font-mono-tabular">
-                Mobile: <strong>{displayIndianMobile(session.phone)}</strong>
-              </p>
-            )}
-            {session.allowedUnits && session.allowedUnits.length > 0 && (
-              <p className="text-xs text-slate-600">
-                Assigned: <strong>{session.allowedUnits.join(' · ')}</strong>
-              </p>
-            )}
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs py-2.5 rounded-xl transition"
-        >
-          Close
-        </button>
-      </div>
-    </div>
-  );
-};
-
-/* 3. Unified Confirmation Modal */
+/* 2. Unified Confirmation Modal */
 export const ConfirmActionModal: React.FC<{
   config: ConfirmDialogConfig | null;
   onClose: () => void;

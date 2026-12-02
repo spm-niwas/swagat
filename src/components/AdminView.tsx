@@ -359,37 +359,57 @@ export const AdminView: React.FC<AdminViewProps> = ({
     (u) => u.category !== 'FAMILY' && u.resRecs.some((r) => !r.isFamilyMember)
   );
 
-  const filteredTagHosts = taggableHosts.filter((h) => {
-    const q = hostSearchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return h.name.toLowerCase().includes(q) || h.email.toLowerCase().includes(q);
-  });
+  const filteredTagHosts = taggableHosts
+    .filter((h) => {
+      const q = hostSearchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return h.name.toLowerCase().includes(q) || h.email.toLowerCase().includes(q);
+    })
+    .sort((a, b) => {
+      const aTagged = a.resRecs.some((r) => !r.isFamilyMember) ? 1 : 0;
+      const bTagged = b.resRecs.some((r) => !r.isFamilyMember) ? 1 : 0;
+      return aTagged - bTagged;
+    });
 
-  const filteredHousingUnits = housingUnits.filter((unit) => {
-    const q = unitSearchQuery.trim().toLowerCase();
-    if (!q) return true;
-    return unit.toLowerCase().includes(q);
-  });
+  const filteredHousingUnits = housingUnits
+    .filter((unit) => {
+      const q = unitSearchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return unit.toLowerCase().includes(q);
+    })
+    .sort((a, b) => {
+      const aAssigned = directory.some(
+        (d) => d.zone === 'RESIDENTIAL' && !d.isFamilyMember && isSameUnit(d.unit, a)
+      )
+        ? 1
+        : 0;
+      const bAssigned = directory.some(
+        (d) => d.zone === 'RESIDENTIAL' && !d.isFamilyMember && isSameUnit(d.unit, b)
+      )
+        ? 1
+        : 0;
+      return aAssigned - bAssigned;
+    });
 
   const selectedTagHost =
     taggableHosts.find((h) => h.userKey === selectedTagHostKey) || null;
   const selectedTagUnitValue =
     housingUnits.find((u) => u === selectedTagUnit) || '';
 
-  const isAlreadyTagged = Boolean(
-    selectedTagHost &&
-      selectedTagUnitValue &&
-      directory.some(
+  const selectedHostExistingFlats = selectedTagHost
+    ? selectedTagHost.resRecs.filter((r) => !r.isFamilyMember)
+    : [];
+  const selectedUnitExistingHosts = selectedTagUnitValue
+    ? directory.filter(
         (d) =>
           d.zone === 'RESIDENTIAL' &&
           !d.isFamilyMember &&
-          isSameUnit(d.unit, selectedTagUnitValue) &&
-          ((selectedTagHost.email &&
-            (d.email || '').trim().toLowerCase() === selectedTagHost.email) ||
-            (selectedTagHost.phone &&
-              normalizeIndianMobile(d.phone) === normalizeIndianMobile(selectedTagHost.phone)))
+          isSameUnit(d.unit, selectedTagUnitValue)
       )
-  );
+    : [];
+
+  const isHostAlreadyTagged = selectedHostExistingFlats.length > 0;
+  const isUnitAlreadyTagged = selectedUnitExistingHosts.length > 0;
 
   const handleConfirmTagHost = async () => {
     if (!selectedTagHost || !selectedTagUnitValue) {
@@ -400,8 +420,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
       onShowToast(`Add a Google ID for ${selectedTagHost.name} in Users → Added Users first.`);
       return;
     }
-    if (isAlreadyTagged) {
-      onShowToast(`${selectedTagHost.name} is already tagged to ${selectedTagUnitValue}.`);
+    if (isHostAlreadyTagged) {
+      onShowToast(
+        `${selectedTagHost.name} is already tagged to ${selectedHostExistingFlats[0].unit}. Untag it first.`
+      );
+      return;
+    }
+    if (isUnitAlreadyTagged) {
+      onShowToast(
+        `${selectedTagUnitValue} is already tagged to ${selectedUnitExistingHosts[0].name}. Untag it first.`
+      );
       return;
     }
     setTaggingHost(true);
@@ -1011,20 +1039,26 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           ) : (
                             filteredTagHosts.map((h) => {
                               const isSelected = selectedTagHostKey === h.userKey;
-                              const currentFlats = Array.from(
+                              const currentFlatsList = Array.from(
                                 new Set(h.resRecs.filter((r) => !r.isFamilyMember).map((r) => r.unit))
-                              ).join(', ');
+                              );
+                              const hostOccupied = currentFlatsList.length > 0;
                               return (
                                 <button
                                   key={h.userKey}
                                   type="button"
+                                  disabled={hostOccupied}
                                   onClick={() => {
                                     setSelectedTagHostKey(h.userKey);
                                     setHostSearchQuery(h.name);
                                     setHostDropdownOpen(false);
                                   }}
                                   className={`w-full min-h-[44px] text-left px-3 py-2.5 flex items-center justify-between gap-2 transition ${
-                                    isSelected ? 'bg-indigo-50' : 'hover:bg-slate-50'
+                                    hostOccupied
+                                      ? 'bg-slate-50/70 opacity-60 cursor-not-allowed'
+                                      : isSelected
+                                        ? 'bg-indigo-50'
+                                        : 'hover:bg-slate-50'
                                   }`}
                                 >
                                   <div className="min-w-0">
@@ -1032,11 +1066,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                       {h.name}
                                     </p>
                                     <p className="text-[11px] text-slate-500 truncate">
-                                      {h.officeRec?.unit || h.email || displayIndianMobile(h.phone)}
-                                      {currentFlats ? ` · ${currentFlats}` : ''}
+                                      {hostOccupied
+                                        ? `Tagged: ${currentFlatsList.join(', ')} · Untag first`
+                                        : h.officeRec?.unit || h.email || displayIndianMobile(h.phone)}
                                     </p>
                                   </div>
-                                  {isSelected && (
+                                  {isSelected && !hostOccupied && (
                                     <Check className="w-4 h-4 text-indigo-600 shrink-0" />
                                   )}
                                 </button>
@@ -1094,17 +1129,23 @@ export const AdminView: React.FC<AdminViewProps> = ({
                               );
                               const primaryEntries = unitEntries.filter((d) => !d.isFamilyMember);
                               const familyCount = unitEntries.length - primaryEntries.length;
+                              const unitOccupied = primaryEntries.length > 0;
                               return (
                                 <button
                                   key={unit}
                                   type="button"
+                                  disabled={unitOccupied}
                                   onClick={() => {
                                     setSelectedTagUnit(unit);
                                     setUnitSearchQuery(unit);
                                     setUnitDropdownOpen(false);
                                   }}
                                   className={`w-full min-h-[44px] text-left px-3 py-2 flex items-center justify-between gap-2 transition ${
-                                    isSelected ? 'bg-emerald-50' : 'hover:bg-slate-50'
+                                    unitOccupied
+                                      ? 'bg-slate-50/70 opacity-60 cursor-not-allowed'
+                                      : isSelected
+                                        ? 'bg-emerald-50'
+                                        : 'hover:bg-slate-50'
                                   }`}
                                 >
                                   <div className="min-w-0">
@@ -1114,19 +1155,19 @@ export const AdminView: React.FC<AdminViewProps> = ({
                                     </p>
                                     <p
                                       className={`text-[11px] truncate ${
-                                        primaryEntries.length > 0
+                                        unitOccupied
                                           ? 'text-emerald-700 font-semibold'
                                           : 'text-slate-400'
                                       }`}
                                     >
-                                      {primaryEntries.length > 0
+                                      {unitOccupied
                                         ? `Tagged: ${primaryEntries.map((a) => a.name).join(', ')}${
                                             familyCount > 0 ? ` (+${familyCount} family)` : ''
-                                          }`
+                                          } · Untag first`
                                         : 'Unassigned'}
                                     </p>
                                   </div>
-                                  {isSelected && (
+                                  {isSelected && !unitOccupied && (
                                     <Check className="w-4 h-4 text-emerald-600 shrink-0" />
                                   )}
                                 </button>
@@ -1140,7 +1181,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                   <button
                     type="button"
-                    disabled={!selectedTagHost || !selectedTagUnitValue || isAlreadyTagged || taggingHost}
+                    disabled={
+                      !selectedTagHost ||
+                      !selectedTagUnitValue ||
+                      isHostAlreadyTagged ||
+                      isUnitAlreadyTagged ||
+                      taggingHost
+                    }
                     onClick={handleConfirmTagHost}
                     className="w-full min-h-[44px] bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white font-bold text-xs py-2.5 px-4 rounded-xl transition"
                   >
@@ -1148,9 +1195,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       ? 'Tagging...'
                       : !selectedTagHost || !selectedTagUnitValue
                         ? 'Select a Host & a Housing Unit to Tag'
-                        : isAlreadyTagged
-                          ? `${selectedTagHost.name} already tagged to ${selectedTagUnitValue}`
-                          : `Tag ${selectedTagHost.name} → ${selectedTagUnitValue}`}
+                        : isHostAlreadyTagged
+                          ? `${selectedTagHost.name} already tagged to ${selectedHostExistingFlats[0].unit}`
+                          : isUnitAlreadyTagged
+                            ? `${selectedTagUnitValue} already tagged to ${selectedUnitExistingHosts[0].name}`
+                            : `Tag ${selectedTagHost.name} → ${selectedTagUnitValue}`}
                   </button>
                 </div>
               )}

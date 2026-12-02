@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, LogOut, Settings, Smartphone } from 'lucide-react';
+import { ArrowLeft, LogOut, RefreshCw, Settings, Smartphone } from 'lucide-react';
 import type { DirectoryEntry, RoleType, UserSession } from '../types/swagat';
-import { extractUnitName, isSameDirectoryUser } from '../utils/formatters';
+import { displayIndianMobile, extractUnitName, isSameDirectoryUser } from '../utils/formatters';
 
 interface HeaderBarProps {
   session: UserSession | null;
@@ -9,7 +9,7 @@ interface HeaderBarProps {
   directory: DirectoryEntry[];
   logoDataUrl: string;
   onSwitchRole: (role: RoleType) => void;
-  onOpenSettings: () => void;
+  onSwitchGoogleAccount: () => void;
   onRequestLogout: () => void;
 }
 
@@ -19,7 +19,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   directory,
   logoDataUrl,
   onSwitchRole,
-  onOpenSettings,
+  onSwitchGoogleAccount,
   onRequestLogout,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -140,6 +140,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                 {session.email && (
                   <p className="text-[11px] text-slate-500 break-all">{session.email}</p>
                 )}
+                {session.phone && (
+                  <p className="text-xs text-slate-500 font-mono-tabular">
+                    Mobile: {displayIndianMobile(session.phone)}
+                  </p>
+                )}
                 {details.unitText && (
                   <p className="text-xs text-slate-500 break-words">Unit: {details.unitText}</p>
                 )}
@@ -149,12 +154,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    onOpenSettings();
+                    onSwitchGoogleAccount();
                   }}
                   className="w-full min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-1.5"
                 >
-                  <Settings className="w-3.5 h-3.5" />
-                  <span>Account Settings</span>
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Switch Google Account</span>
                 </button>
                 <button
                   type="button"

@@ -72,7 +72,6 @@ import {
   ConfirmActionModal,
   GuardGpsModal,
   PassModal,
-  SettingsModal,
   ShareInviteModal,
 } from './components/Modals';
 
@@ -135,7 +134,6 @@ export default function App() {
 
   // Modals & Toasts
   const [activePassVisitor, setActivePassVisitor] = useState<VisitorRecord | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const fsUnsubRef = useRef<(() => void) | null>(null);
   const [confirmConfig, setConfirmConfig] = useState<ConfirmDialogConfig | null>(null);
   const [sharePayload, setSharePayload] = useState<{
@@ -489,10 +487,13 @@ export default function App() {
   };
 
   const handleSwitchGoogleAccount = async () => {
+    setDevPreviewOverride(false);
     setAuthError(null);
+    stopDoorbellLoop();
+    knownPendingIdsRef.current = null;
     setGoogleLoading(true);
     try {
-      await signOutFirebase();
+      await signOutFirebase().catch(() => {});
       const user = await signInWithGoogleFirebase();
       if (user) {
         showToast(`Signed in as ${user.email || user.displayName || 'Google User'}`);
@@ -775,6 +776,23 @@ export default function App() {
         ((d.email || '').trim().toLowerCase() === cleanEmail ||
           (hostRec.uid && d.uid === hostRec.uid))
     );
+    if (hostResRecs.length > 0) {
+      showToast(
+        `${hostRec.name} is already tagged to ${hostResRecs[0].unit}. Untag it first to assign another flat.`
+      );
+      return;
+    }
+
+    const existingUnitPrimary = directory.find(
+      (d) => d.zone === 'RESIDENTIAL' && !d.isFamilyMember && isSameUnit(d.unit, unit)
+    );
+    if (existingUnitPrimary) {
+      showToast(
+        `${unit} is already tagged to ${existingUnitPrimary.name}. Untag it first before assigning another host.`
+      );
+      return;
+    }
+
     const hostResIds = new Set(hostResRecs.map((r) => r.id));
     const hostResUnits = new Set(hostResRecs.map((r) => r.unit.trim().toLowerCase()));
     const hostUid = hostRec.uid || hostResRecs.find((r) => r.uid)?.uid;
@@ -868,7 +886,7 @@ export default function App() {
           directory={directory}
           logoDataUrl={logoDataUrl}
           onSwitchRole={handleSwitchRole}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onSwitchGoogleAccount={handleSwitchGoogleAccount}
           onRequestLogout={() =>
             setConfirmConfig({
               title: 'Confirm Logout',
@@ -1125,12 +1143,6 @@ export default function App() {
         visitor={activePassVisitor}
         logoDataUrl={logoDataUrl}
         onClose={() => setActivePassVisitor(null)}
-      />
-
-      <SettingsModal
-        open={settingsOpen}
-        session={session}
-        onClose={() => setSettingsOpen(false)}
       />
 
       <ConfirmActionModal config={confirmConfig} onClose={() => setConfirmConfig(null)} />
