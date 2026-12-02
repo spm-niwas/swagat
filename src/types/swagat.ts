@@ -60,6 +60,7 @@ export interface UserSession {
   name: string;
   phone: string;
   email: string;
+  photoUrl?: string;
   role: RoleType;
   availableRoles?: RoleType[];
   allowedUnits: string[];

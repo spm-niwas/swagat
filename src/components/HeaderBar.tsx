@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, LogOut, RefreshCw, Settings, Smartphone } from 'lucide-react';
+import { ArrowLeft, Power, Settings, Smartphone } from 'lucide-react';
 import type { DirectoryEntry, RoleType, UserSession } from '../types/swagat';
 import { displayIndianMobile, extractUnitName, isSameDirectoryUser } from '../utils/formatters';
 
@@ -9,7 +9,6 @@ interface HeaderBarProps {
   directory: DirectoryEntry[];
   logoDataUrl: string;
   onSwitchRole: (role: RoleType) => void;
-  onSwitchGoogleAccount: () => void;
   onRequestLogout: () => void;
 }
 
@@ -19,11 +18,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   directory,
   logoDataUrl,
   onSwitchRole,
-  onSwitchGoogleAccount,
   onRequestLogout,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [session?.photoUrl]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -36,23 +39,49 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   }, []);
 
   const getCategoryDetails = () => {
-    if (!session) return { category: 'Guest', unitText: '' };
-    if (currentRole === 'superadmin') return { category: 'Super Admin', unitText: 'Director Office' };
-    if (currentRole === 'admin') return { category: 'Campus Admin', unitText: 'Management Office' };
+    if (!session) return { category: 'Guest', unitText: '', flatText: '' };
+    if (currentRole === 'superadmin') {
+      return { category: 'Super Admin', unitText: 'Director Office', flatText: '' };
+    }
+    if (currentRole === 'admin') {
+      return { category: 'Campus Admin', unitText: 'Management Office', flatText: '' };
+    }
     const userRecs = directory.filter((d) => isSameDirectoryUser(d, session));
     if (currentRole === 'guard') {
       const guardRec = userRecs.find((d) => d.zone === 'GUARD');
-      return { category: 'Security Guard', unitText: guardRec?.unit || 'Main Gate' };
+      return { category: 'Security Guard', unitText: guardRec?.unit || 'Main Gate', flatText: '' };
     }
     const hasOffice = userRecs.some((r) => r.zone === 'OFFICE');
     const hasRes = userRecs.some((r) => r.zone === 'RESIDENTIAL');
     const isFamily = userRecs.some((r) => r.isFamilyMember === true);
-    const units = (session.allowedUnits || []).map(extractUnitName).filter(Boolean).join(' · ');
 
-    if (hasOffice && hasRes) return { category: 'Office with Residence', unitText: units };
-    if (isFamily) return { category: 'Family Member', unitText: units };
-    if (hasRes) return { category: 'Resident', unitText: units };
-    return { category: 'Office Staff', unitText: units };
+    const officeUnits =
+      userRecs.length > 0
+        ? Array.from(
+            new Set(userRecs.filter((r) => r.zone === 'OFFICE').map((r) => r.unit.trim()).filter(Boolean))
+          )
+        : (session.allowedUnits || [])
+            .map(extractUnitName)
+            .filter((u) => u && !/^flat\b/i.test(u));
+
+    const resUnits =
+      userRecs.length > 0
+        ? Array.from(
+            new Set(
+              userRecs.filter((r) => r.zone === 'RESIDENTIAL').map((r) => r.unit.trim()).filter(Boolean)
+            )
+          )
+        : (session.allowedUnits || [])
+            .map(extractUnitName)
+            .filter((u) => u && /^flat\b/i.test(u));
+
+    const unitText = officeUnits.join(' · ');
+    const flatText = resUnits.join(' · ');
+
+    if (hasOffice && hasRes) return { category: 'Office with Residence', unitText, flatText };
+    if (isFamily) return { category: 'Family Member', unitText, flatText };
+    if (hasRes || flatText) return { category: 'Resident', unitText, flatText };
+    return { category: 'Office Staff', unitText, flatText };
   };
 
   const details = getCategoryDetails();
@@ -133,44 +162,64 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           )}
 
           {menuOpen && session && (
-            <div className="absolute right-0 top-13 w-64 bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-4 z-50 space-y-3">
-              <div className="space-y-1 border-b border-slate-100 pb-3">
-                <p className="text-sm font-bold text-slate-900 break-words">{session.name}</p>
-                <p className="text-xs font-semibold text-indigo-700">{details.category}</p>
-                {session.email && (
-                  <p className="text-[11px] text-slate-500 break-all">{session.email}</p>
-                )}
-                {session.phone && (
-                  <p className="text-xs text-slate-500 font-mono-tabular">
-                    Mobile: {displayIndianMobile(session.phone)}
+            <div className="absolute right-0 top-13 w-64 bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 z-50 space-y-3 font-sans text-xs font-medium text-slate-700">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+                  {session.photoUrl && !avatarFailed ? (
+                    <img
+                      src={session.photoUrl}
+                      alt={session.name}
+                      referrerPolicy="no-referrer"
+                      onError={() => setAvatarFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span className="font-sans text-xs font-medium text-slate-700">
+                      {(session.name || session.email || 'U').trim().charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="font-sans text-xs font-medium text-slate-700 break-words">
+                    {session.name}
                   </p>
-                )}
-                {details.unitText && (
-                  <p className="text-xs text-slate-500 break-words">Unit: {details.unitText}</p>
-                )}
+                  <p className="font-sans text-xs font-medium text-slate-700">
+                    {details.category}
+                  </p>
+                  {session.email && (
+                    <p className="font-sans text-xs font-medium text-slate-700 break-all">
+                      {session.email}
+                    </p>
+                  )}
+                  {session.phone && (
+                    <p className="font-sans text-xs font-medium text-slate-700">
+                      Mobile: {displayIndianMobile(session.phone)}
+                    </p>
+                  )}
+                  {details.unitText && (
+                    <p className="font-sans text-xs font-medium text-slate-700 break-words">
+                      Unit: {details.unitText}
+                    </p>
+                  )}
+                  {details.flatText && (
+                    <p className="font-sans text-xs font-medium text-slate-700 break-words">
+                      {details.flatText}
+                    </p>
+                  )}
+                </div>
               </div>
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onSwitchGoogleAccount();
-                  }}
-                  className="w-full min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-xs py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Switch Google Account</span>
-                </button>
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
                 <button
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
                     onRequestLogout();
                   }}
-                  className="w-full min-h-[42px] bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs py-2.5 px-3 rounded-xl shadow-sm transition flex items-center justify-center gap-1.5"
+                  aria-label="Logout"
+                  title="Logout"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 transition"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Logout</span>
+                  <Power className="w-4 h-4" />
                 </button>
               </div>
             </div>

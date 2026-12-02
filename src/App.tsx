@@ -219,6 +219,7 @@ export default function App() {
             name: resolved.name,
             phone: resolved.phone,
             email: resolved.email,
+            photoUrl: user.photoURL || undefined,
             role: resolved.role,
             availableRoles: resolved.availableRoles,
             allowedUnits: resolved.allowedUnits,
@@ -886,7 +887,6 @@ export default function App() {
           directory={directory}
           logoDataUrl={logoDataUrl}
           onSwitchRole={handleSwitchRole}
-          onSwitchGoogleAccount={handleSwitchGoogleAccount}
           onRequestLogout={() =>
             setConfirmConfig({
               title: 'Confirm Logout',
