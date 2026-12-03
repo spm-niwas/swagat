@@ -80,7 +80,7 @@ export function deleteVisitorsApi(ids: string[]): Promise<{ ok: boolean; deleted
 }
 
 export function createDirectoryEntriesApi(
-  entries: Array<Omit<DirectoryEntry, 'id'>>
+  entries: Array<Omit<DirectoryEntry, 'id'> & { id?: string }>
 ): Promise<{ created: DirectoryEntry[] }> {
   return requestJson<{ created: DirectoryEntry[] }>('/api/directory', {
     method: 'POST',

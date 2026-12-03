@@ -763,8 +763,9 @@ export default function App() {
     }
   };
 
-  const saveCreateDirectoryEntries = async (entries: Array<Omit<DirectoryEntry, 'id'>>) =>
-    isCloudMode ? fsCreateDirectoryEntries(entries) : createDirectoryEntriesApi(entries);
+  const saveCreateDirectoryEntries = async (
+    entries: Array<Omit<DirectoryEntry, 'id'> & { id?: string }>
+  ) => (isCloudMode ? fsCreateDirectoryEntries(entries) : createDirectoryEntriesApi(entries));
 
   const saveUpdateDirectoryEntry = async (id: string, patch: Partial<DirectoryEntry>) => {
     if (isCloudMode) {
@@ -937,8 +938,8 @@ export default function App() {
     const existingInTargetUnit = directory.filter(
       (d) => d.zone === 'RESIDENTIAL' && isSameUnit(d.unit, unit)
     );
-    const inheritedFamilyEntries: Array<Omit<DirectoryEntry, 'id'>> = [];
-    for (const fam of uniqueFamilyMap.values()) {
+    const inheritedFamilyEntries: Array<Omit<DirectoryEntry, 'id'> & { id?: string }> = [];
+    for (const fam of Array.from(uniqueFamilyMap.values()).slice(0, 2)) {
       const famEmail = (fam.email || '').trim().toLowerCase();
       const famPhone = normalizeIndianMobile(fam.phone);
       const alreadyInUnit = existingInTargetUnit.some(
@@ -947,7 +948,9 @@ export default function App() {
           (!famEmail && famPhone && normalizeIndianMobile(ex.phone) === famPhone)
       );
       if (alreadyInUnit) continue;
+      const slotNum = inheritedFamilyEntries.length + 1;
       inheritedFamilyEntries.push({
+        ...(createdPrimaryId && slotNum <= 2 ? { id: `fam_${createdPrimaryId}_${slotNum}` } : {}),
         zone: 'RESIDENTIAL',
         unit,
         name: fam.name,
@@ -1101,6 +1104,25 @@ export default function App() {
                     }}
                     onAddFamilyMember={async (entryBase, units) => {
                       const ownerUid = firebaseUser?.uid || session.uid;
+                      const unitKeys = new Set(units.map((u) => u.trim().toLowerCase()));
+                      const existingHostFamily = directory.filter(
+                        (d) =>
+                          d.zone === 'RESIDENTIAL' &&
+                          d.isFamilyMember === true &&
+                          (unitKeys.has(d.unit.trim().toLowerCase()) ||
+                            (ownerUid && d.primaryHostUid === ownerUid))
+                      );
+                      const distinctFamilyKeys = new Set(
+                        existingHostFamily.map((d) =>
+                          ((d.email || '').trim().toLowerCase() ||
+                            normalizeIndianMobile(d.phone) ||
+                            d.id)
+                        )
+                      );
+                      if (distinctFamilyKeys.size >= 2) {
+                        throw new Error('One host can add only up to 2 family members.');
+                      }
+
                       const matchedPrimaries = units
                         .map((unitName) => ({
                           unitName,
@@ -1125,14 +1147,28 @@ export default function App() {
                         }
                       }
 
+                      const existingIds = new Set(directory.map((d) => d.id));
                       const entriesToCreate =
                         matchedPrimaries.length > 0
-                          ? matchedPrimaries.map(({ unitName, primaryRec }) => ({
-                              ...entryBase,
-                              unit: primaryRec.unit || unitName,
-                              ...(ownerUid ? { primaryHostUid: ownerUid } : {}),
-                              primaryHostDirectoryId: primaryRec.id,
-                            }))
+                          ? matchedPrimaries.map(({ unitName, primaryRec }) => {
+                              const slot1 = `fam_${primaryRec.id}_1`;
+                              const slot2 = `fam_${primaryRec.id}_2`;
+                              const chosenSlotId = !existingIds.has(slot1)
+                                ? slot1
+                                : !existingIds.has(slot2)
+                                  ? slot2
+                                  : null;
+                              if (!chosenSlotId) {
+                                throw new Error('One host can add only up to 2 family members.');
+                              }
+                              return {
+                                id: chosenSlotId,
+                                ...entryBase,
+                                unit: primaryRec.unit || unitName,
+                                ...(ownerUid ? { primaryHostUid: ownerUid } : {}),
+                                primaryHostDirectoryId: primaryRec.id,
+                              };
+                            })
                           : units.map((unitName) => ({
                               ...entryBase,
                               unit: unitName,

@@ -312,6 +312,10 @@ export const HostView: React.FC<HostViewProps> = ({
     return Array.from(map.values());
   })();
 
+  const MAX_FAMILY_MEMBERS = 2;
+  const familyMembersOnly = groupedFlatMembers.filter((m) => !m.isPrimary);
+  const familyLimitReached = familyMembersOnly.length >= MAX_FAMILY_MEMBERS;
+
   useEffect(() => {
     if (residentialLabels.length > 0 && !residentialLabels.includes(selectedResLabel)) {
       setSelectedResLabel(residentialLabels[0]);
@@ -540,6 +544,10 @@ export const HostView: React.FC<HostViewProps> = ({
   const handleAddFamilySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!viewerIsPrimary || primaryUnitsList.length === 0) return;
+    if (familyLimitReached) {
+      onShowToast('One host can add only up to 2 family members.');
+      return;
+    }
     const name = familyName.trim();
     const emailCheck = validateGoogleEmail(familyEmail, { allowSuperAdmin: true });
     const cleanPhone = normalizeIndianMobile(familyPhone);
@@ -720,68 +728,83 @@ export const HostView: React.FC<HostViewProps> = ({
         </div>
 
         {viewerIsPrimary ? (
-          <form
-            onSubmit={handleAddFamilySubmit}
-            className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3"
-          >
-            <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                Add Family Member
+          familyLimitReached ? (
+            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 space-y-1.5">
+              <h3 className="text-lg font-bold text-amber-900 dark:text-amber-200">
+                Family Member Limit Reached (2/2)
               </h3>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-                They sign in directly with their Google ID and automatically receive Main Gate
-                alerts for {primaryUnitsList.length > 1 ? `all your flats (${primaryUnitsList.join(', ')})` : activeResidentialUnit}.
-                Any new flats tagged to you are linked automatically.
+              <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">
+                One host can add only up to 2 family members. Remove an existing family member below
+                if you want to add someone else.
               </p>
             </div>
-            <div className="space-y-3">
-              <input
-                type="text"
-                value={familyName}
-                onChange={(e) => setFamilyName(formatTitleCaseValue(e.target.value))}
-                placeholder="Name *"
-                aria-label="Family Member Name"
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
-              />
-              <div className="space-y-1">
-                <input
-                  type="email"
-                  value={familyEmail}
-                  onChange={(e) => {
-                    setFamilyEmail(e.target.value);
-                    if (familyEmailError) setFamilyEmailError('');
-                  }}
-                  placeholder="Google ID * (Gmail, Googlemail, or Google domain)"
-                  aria-label="Family Member Google ID"
-                  aria-invalid={Boolean(familyEmailError)}
-                  className={`w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border rounded-xl px-4 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:bg-white dark:focus:bg-slate-800 ${
-                    familyEmailError
-                      ? 'border-rose-400 focus:ring-rose-500'
-                      : 'border-slate-200 dark:border-slate-700 focus:ring-blue-500'
-                  }`}
-                />
-                {familyEmailError && (
-                  <p className="text-sm font-semibold text-rose-600 dark:text-rose-400 px-1">
-                    {familyEmailError}
-                  </p>
-                )}
+          ) : (
+            <form
+              onSubmit={handleAddFamilySubmit}
+              className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3"
+            >
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+                  Add Family Member ({familyMembersOnly.length}/{MAX_FAMILY_MEMBERS})
+                </h3>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  You can add up to 2 family members. They sign in with their Google ID and
+                  receive Main Gate alerts for{' '}
+                  {primaryUnitsList.length > 1
+                    ? `all your flats (${primaryUnitsList.join(', ')})`
+                    : activeResidentialUnit}
+                  .
+                </p>
               </div>
-              <MobileInput
-                value={familyPhone}
-                onChange={(formatted) => setFamilyPhone(formatted)}
-                placeholder="Mobile (Optional)"
-                ariaLabel="Mobile (Optional)"
-                className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono-tabular placeholder:font-sans placeholder:font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
-              />
-              <button
-                type="submit"
-                disabled={addingFamily}
-                className="w-full min-h-[46px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm py-3 rounded-xl shadow-sm transition"
-              >
-                {addingFamily ? 'Adding Member...' : 'Add Family Member'}
-              </button>
-            </div>
-          </form>
+              <div className="space-y-3">
+                <input
+                  type="text"
+                  value={familyName}
+                  onChange={(e) => setFamilyName(formatTitleCaseValue(e.target.value))}
+                  placeholder="Name *"
+                  aria-label="Family Member Name"
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
+                />
+                <div className="space-y-1">
+                  <input
+                    type="email"
+                    value={familyEmail}
+                    onChange={(e) => {
+                      setFamilyEmail(e.target.value);
+                      if (familyEmailError) setFamilyEmailError('');
+                    }}
+                    placeholder="Google ID * (Gmail, Googlemail, or Google domain)"
+                    aria-label="Family Member Google ID"
+                    aria-invalid={Boolean(familyEmailError)}
+                    className={`w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border rounded-xl px-4 py-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:bg-white dark:focus:bg-slate-800 ${
+                      familyEmailError
+                        ? 'border-rose-400 focus:ring-rose-500'
+                        : 'border-slate-200 dark:border-slate-700 focus:ring-blue-500'
+                    }`}
+                  />
+                  {familyEmailError && (
+                    <p className="text-sm font-semibold text-rose-600 dark:text-rose-400 px-1">
+                      {familyEmailError}
+                    </p>
+                  )}
+                </div>
+                <MobileInput
+                  value={familyPhone}
+                  onChange={(formatted) => setFamilyPhone(formatted)}
+                  placeholder="Mobile (Optional)"
+                  ariaLabel="Mobile (Optional)"
+                  className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 font-mono-tabular placeholder:font-sans placeholder:font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-slate-800"
+                />
+                <button
+                  type="submit"
+                  disabled={addingFamily}
+                  className="w-full min-h-[46px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm py-3 rounded-xl shadow-sm transition"
+                >
+                  {addingFamily ? 'Adding Member...' : 'Add Family Member'}
+                </button>
+              </div>
+            </form>
+          )
         ) : (
           <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-2xl p-4 text-sm text-blue-950 dark:text-blue-100 font-medium leading-relaxed">
             Only the <strong>Primary Host</strong> of {allResidentialUnitsText} can add or remove family members.
@@ -1414,8 +1437,7 @@ export const HostView: React.FC<HostViewProps> = ({
                 Add / Manage Family
               </p>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                {groupedFlatMembers.length}{' '}
-                {groupedFlatMembers.length === 1 ? 'member' : 'members'} · Parallel gate approval access
+                {familyMembersOnly.length}/{MAX_FAMILY_MEMBERS} family added · Parallel gate approval
               </p>
             </div>
           </div>

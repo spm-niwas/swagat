@@ -461,20 +461,53 @@ async function startServer() {
 
   // Directory CRUD
   app.post('/api/directory', (req: Request, res: Response) => {
-    const body = req.body as { entries?: Array<Omit<DirectoryEntry, 'id'>> };
-    const items = Array.isArray(body.entries) ? body.entries : [req.body as Omit<DirectoryEntry, 'id'>];
+    const body = req.body as { entries?: Array<Omit<DirectoryEntry, 'id'> & { id?: string }> };
+    const items = Array.isArray(body.entries)
+      ? body.entries
+      : [req.body as Omit<DirectoryEntry, 'id'> & { id?: string }];
     const created: DirectoryEntry[] = [];
     for (const item of items) {
       if (!item || item.zone === 'SUPERADMIN' || !item.name || !item.zone) continue;
       const isAdminEntry = item.zone === 'ADMIN';
       if (isAdminEntry && !item.email) continue;
       if (!isAdminEntry && !item.email && !item.phone) continue;
+
+      const cleanEmail = item.email ? String(item.email).trim().toLowerCase() : undefined;
+      const cleanUnit = String(item.unit || '').trim();
+
+      if (item.zone === 'RESIDENTIAL' && item.isFamilyMember) {
+        const existingFamily = dbState.directory.filter((d) => {
+          if (d.zone !== 'RESIDENTIAL' || !d.isFamilyMember) return false;
+          if (item.primaryHostUid && d.primaryHostUid) {
+            return d.primaryHostUid === item.primaryHostUid;
+          }
+          if (item.primaryHostDirectoryId && d.primaryHostDirectoryId) {
+            return d.primaryHostDirectoryId === item.primaryHostDirectoryId;
+          }
+          return d.unit.trim().toLowerCase() === cleanUnit.toLowerCase();
+        });
+        const uniqueKeys = new Set(
+          existingFamily.map((d) => (d.email || d.phone || d.id).trim().toLowerCase())
+        );
+        const candidateKey = (cleanEmail || normalizePhone(String(item.phone || '')) || '').toLowerCase();
+        if (uniqueKeys.size >= 2 && (!candidateKey || !uniqueKeys.has(candidateKey))) {
+          res.status(400).json({ error: 'One host can add only up to 2 family members.' });
+          return;
+        }
+      }
+
+      const requestedId = typeof item.id === 'string' ? item.id.trim() : '';
+      const entryId =
+        requestedId && /^[a-zA-Z0-9_-]{1,128}$/.test(requestedId)
+          ? requestedId
+          : `dir_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
       const entry: DirectoryEntry = {
-        id: `dir_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        id: entryId,
         zone: item.zone,
-        unit: String(item.unit || '').trim(),
+        unit: cleanUnit,
         name: String(item.name).trim(),
-        email: item.email ? String(item.email).trim().toLowerCase() : undefined,
+        email: cleanEmail,
         phone: isAdminEntry ? '' : normalizePhone(String(item.phone || '')) || String(item.phone || ''),
         ...(item.primaryHostUid ? { primaryHostUid: String(item.primaryHostUid) } : {}),
         ...(item.primaryHostDirectoryId

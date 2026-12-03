@@ -338,6 +338,10 @@ service cloud.firestore {
             incoming().primaryHostUid == request.auth.uid &&
             'primaryHostDirectoryId' in incoming() &&
             isValidId(incoming().primaryHostDirectoryId) &&
+            entryId in [
+              'fam_' + incoming().primaryHostDirectoryId + '_1',
+              'fam_' + incoming().primaryHostDirectoryId + '_2'
+            ] &&
             exists(/databases/$(database)/documents/directory/$(incoming().primaryHostDirectoryId)) &&
             get(/databases/$(database)/documents/directory/$(incoming().primaryHostDirectoryId)).data.uid == request.auth.uid &&
             get(/databases/$(database)/documents/directory/$(incoming().primaryHostDirectoryId)).data.zone == 'RESIDENTIAL' &&

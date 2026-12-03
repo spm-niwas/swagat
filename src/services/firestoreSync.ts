@@ -914,14 +914,18 @@ export async function fsDeleteVisitors(ids: string[]): Promise<void> {
 }
 
 export async function fsCreateDirectoryEntries(
-  entries: Array<Omit<DirectoryEntry, 'id'>>
+  entries: Array<Omit<DirectoryEntry, 'id'> & { id?: string }>
 ): Promise<{ created: DirectoryEntry[] }> {
   const batch = writeBatch(db);
   const created: DirectoryEntry[] = [];
 
   for (const item of entries) {
     if (item.zone === 'SUPERADMIN') continue;
-    const id = makeRecordId('dir');
+    const requestedId = typeof item.id === 'string' ? item.id.trim() : '';
+    const id =
+      requestedId && /^[a-zA-Z0-9_-]{1,128}$/.test(requestedId)
+        ? requestedId
+        : makeRecordId('dir');
     const isAdminEntry = item.zone === 'ADMIN';
     const cleanPhone = isAdminEntry
       ? ''
