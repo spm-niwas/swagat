@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
   Building2,
   CheckCircle2,
   ClipboardList,
@@ -23,12 +24,15 @@ import {
   isValidIndianMobile,
   normalizeIndianMobile,
 } from '../utils/formatters';
+import type { BackgroundPushState } from '../services/pushNotifications';
 import { MobileInput } from './MobileInput';
 import { QrScannerModal } from './QrScannerModal';
 
 interface GuardViewProps {
   visitors: VisitorRecord[];
   directory: DirectoryEntry[];
+  backgroundPushState: BackgroundPushState;
+  onEnableBackgroundPush: () => Promise<void>;
   onEnforceGeofence: () => boolean;
   onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<void>;
   onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
@@ -39,6 +43,8 @@ interface GuardViewProps {
 export const GuardView: React.FC<GuardViewProps> = ({
   visitors,
   directory,
+  backgroundPushState,
+  onEnableBackgroundPush,
   onEnforceGeofence,
   onCreateVisitor,
   onUpdateVisitorStatus,
@@ -432,6 +438,50 @@ export const GuardView: React.FC<GuardViewProps> = ({
           </button>
         </div>
       </form>
+
+      {/* Guard Lock-Screen Host Approval Alerts */}
+      {backgroundPushState !== 'unsupported' && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                backgroundPushState === 'active'
+                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
+                  : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                {backgroundPushState === 'active'
+                  ? 'Lock-Screen Gate Alerts Active'
+                  : 'Host Response Lock-Screen Alerts'}
+              </p>
+              <p className="text-sm text-slate-500 dark:text-slate-400 truncate">
+                {backgroundPushState === 'active'
+                  ? 'Vibrates & rings when Host approves or denies'
+                  : backgroundPushState === 'denied'
+                    ? 'Notifications blocked in browser settings'
+                    : backgroundPushState === 'vapid_missing'
+                      ? 'Add VAPID keys in Secrets/Vercel for off-screen push'
+                      : 'Get notified even when screen is off'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onEnableBackgroundPush}
+            className={`min-h-[38px] px-3 py-1.5 rounded-xl font-bold text-sm shrink-0 transition ${
+              backgroundPushState === 'active'
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
+            }`}
+          >
+            {backgroundPushState === 'active' ? 'Active' : 'Enable'}
+          </button>
+        </div>
+      )}
 
       {/* Host Walk-In Decisions (Approved = Emerald, Rejected = Rose) */}
       {walkInDecisions.length > 0 && (

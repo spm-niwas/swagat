@@ -1208,6 +1208,7 @@ export async function fsDeleteAllTestData(currentSuperAdminUid?: string): Promis
     'guards',
     'admins',
     'users',
+    'pushSubscriptions',
   ] as const;
 
   const refsToDelete: Array<ReturnType<typeof doc>> = [];
@@ -1253,4 +1254,101 @@ export async function fsDeleteAllTestData(currentSuperAdminUid?: string): Promis
 
   return refsToDelete.length;
 }
+
+export interface PushSubscriptionPayload {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+export function makePushSubDocId(endpoint: string): string {
+  return `sub_${hashString(endpoint)}_${endpoint.length}`;
+}
+
+export async function fsSavePushSubscription(
+  user: User,
+  role: RoleType,
+  sub: PushSubscriptionPayload
+): Promise<void> {
+  if (!user.uid || !sub.endpoint || !sub.p256dh || !sub.auth) return;
+  const subId = makePushSubDocId(sub.endpoint);
+  const ref = doc(db, 'pushSubscriptions', subId);
+  try {
+    const snap = await getDoc(ref).catch(() => null);
+    if (snap && snap.exists() && snap.data()?.uid === user.uid) {
+      await updateDoc(ref, {
+        role,
+        endpoint: sub.endpoint.slice(0, 1000),
+        p256dh: sub.p256dh.slice(0, 300),
+        auth: sub.auth.slice(0, 200),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        uid: user.uid,
+        role,
+        endpoint: sub.endpoint.slice(0, 1000),
+        p256dh: sub.p256dh.slice(0, 300),
+        auth: sub.auth.slice(0, 200),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `pushSubscriptions/${subId}`);
+  }
+}
+
+export async function fsGetPushSubscriptionsForHostUids(
+  uids: string[]
+): Promise<PushSubscriptionPayload[]> {
+  const unique = Array.from(new Set(uids.map((u) => String(u || '').trim()).filter(Boolean)));
+  if (unique.length === 0) return [];
+  const results: PushSubscriptionPayload[] = [];
+  const seenEndpoints = new Set<string>();
+
+  for (let i = 0; i < unique.length; i += 10) {
+    const chunk = unique.slice(i, i + 10);
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'pushSubscriptions'), where('uid', 'in', chunk))
+      );
+      for (const d of snap.docs) {
+        const data = d.data();
+        const endpoint = String(data.endpoint || '');
+        const p256dh = String(data.p256dh || '');
+        const authKey = String(data.auth || '');
+        if (!endpoint || !p256dh || !authKey || seenEndpoints.has(endpoint)) continue;
+        seenEndpoints.add(endpoint);
+        results.push({ endpoint, p256dh, auth: authKey });
+      }
+    } catch {
+      // ignore query failure so check-in flow stays resilient
+    }
+  }
+  return results;
+}
+
+export async function fsGetPushSubscriptionsForGuards(): Promise<PushSubscriptionPayload[]> {
+  const results: PushSubscriptionPayload[] = [];
+  const seenEndpoints = new Set<string>();
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'pushSubscriptions'), where('role', '==', 'guard'))
+    );
+    for (const d of snap.docs) {
+      const data = d.data();
+      const endpoint = String(data.endpoint || '');
+      const p256dh = String(data.p256dh || '');
+      const authKey = String(data.auth || '');
+      if (!endpoint || !p256dh || !authKey || seenEndpoints.has(endpoint)) continue;
+      seenEndpoints.add(endpoint);
+      results.push({ endpoint, p256dh, auth: authKey });
+    }
+  } catch {
+    // ignore query failure so approval flow stays resilient
+  }
+  return results;
+}
+
 

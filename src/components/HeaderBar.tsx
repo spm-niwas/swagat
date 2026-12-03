@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Moon, Power, Settings, Smartphone, Sun } from 'lucide-react';
 import type { DirectoryEntry, RoleType, UserSession } from '../types/swagat';
 import { displayIndianMobile, extractUnitName, isSameDirectoryUser } from '../utils/formatters';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderBarProps {
   session: UserSession | null;
@@ -157,6 +158,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               <span>{currentRole === 'guard' ? 'My Host' : 'Gate'}</span>
             </button>
           )}
+
+          <PWAInstallButton />
 
           <button
             type="button"

@@ -58,6 +58,7 @@ import {
 } from '../utils/qrPassCard';
 import { QrPassShareModal } from './Modals';
 import { MobileInput } from './MobileInput';
+import type { BackgroundPushState } from '../services/pushNotifications';
 
 interface HostViewProps {
   session: UserSession | null;
@@ -65,6 +66,7 @@ interface HostViewProps {
   directory: DirectoryEntry[];
   logoDataUrl?: string;
   hostAlertsEnabled: boolean;
+  backgroundPushState: BackgroundPushState;
   onEnableHostAlerts: () => Promise<void>;
   onRefreshVisitors: () => Promise<void>;
   onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<void>;
@@ -82,6 +84,7 @@ export const HostView: React.FC<HostViewProps> = ({
   directory,
   logoDataUrl,
   hostAlertsEnabled,
+  backgroundPushState,
   onEnableHostAlerts,
   onRefreshVisitors,
   onCreateVisitor,
@@ -918,7 +921,7 @@ export const HostView: React.FC<HostViewProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                hostAlertsEnabled
+                backgroundPushState === 'active' || hostAlertsEnabled
                   ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'
                   : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'
               }`}
@@ -927,12 +930,20 @@ export const HostView: React.FC<HostViewProps> = ({
             </span>
             <div className="min-w-0">
               <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                {hostAlertsEnabled ? 'Gate Bell & Lock-Screen Active' : 'Gate Bell & Lock-Screen Alerts'}
+                {backgroundPushState === 'active'
+                  ? 'Lock-Screen Alerts Active'
+                  : hostAlertsEnabled
+                    ? 'Gate Bell Active'
+                    : 'Gate Bell & Lock-Screen Alerts'}
               </p>
               <p className="text-sm text-slate-500 dark:text-slate-400 truncate">
-                {hostAlertsEnabled
-                  ? 'Chime & browser alerts armed for guest arrivals'
-                  : 'Ring chime & notify when a guest arrives'}
+                {backgroundPushState === 'active'
+                  ? 'Wakes phone with sound even when screen is off'
+                  : backgroundPushState === 'denied'
+                    ? 'Notification permission blocked in browser settings'
+                    : backgroundPushState === 'vapid_missing'
+                      ? 'In-app bell ready (add VAPID keys for off-screen push)'
+                      : 'Ring & vibrate on phone even when screen is locked'}
               </p>
             </div>
           </div>
@@ -953,20 +964,26 @@ export const HostView: React.FC<HostViewProps> = ({
               type="button"
               onClick={onEnableHostAlerts}
               className={`min-h-[38px] px-3 py-1.5 rounded-xl font-bold text-sm transition ${
-                hostAlertsEnabled
+                backgroundPushState === 'active'
                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                   : 'bg-blue-600 hover:bg-blue-700 text-white shadow-xs'
               }`}
             >
-              {hostAlertsEnabled ? 'Active' : 'Enable'}
+              {backgroundPushState === 'active'
+                ? 'Active'
+                : hostAlertsEnabled
+                  ? 'Arm Push'
+                  : 'Enable'}
             </button>
           </div>
         </div>
 
-        {hostAlertsEnabled && (
+        {(hostAlertsEnabled || backgroundPushState === 'active') && (
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-sm">
             <span className="text-emerald-700 dark:text-emerald-400 font-medium truncate">
-              Gate bell listener active
+              {backgroundPushState === 'active'
+                ? 'Background Web Push synced'
+                : 'In-app gate bell active'}
             </span>
             <button
               type="button"

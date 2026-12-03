@@ -70,6 +70,15 @@ import { HostView } from './components/HostView';
 import { AdminView } from './components/AdminView';
 import { SuperAdminView } from './components/SuperAdminView';
 import { BottomLeftRoleSwitcher } from './components/BottomLeftRoleSwitcher';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import {
+  enableBackgroundPush,
+  getCurrentPushState,
+  notifyGuardsForDecision,
+  notifyHostsForWalkIn,
+  syncExistingPushSubscription,
+  type BackgroundPushState,
+} from './services/pushNotifications';
 import {
   ConfirmActionModal,
   GuardGpsModal,
@@ -145,6 +154,8 @@ export default function App() {
   const [hostAlertsEnabled, setHostAlertsEnabled] = useState(
     () => localStorage.getItem('swagat_host_alerts_v1') === '1'
   );
+  const [backgroundPushState, setBackgroundPushState] =
+    useState<BackgroundPushState>('checking');
   const knownPendingIdsRef = useRef<Set<string> | null>(null);
   const doorbellTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -353,6 +364,37 @@ export default function App() {
       window.removeEventListener('keydown', unlock);
     };
   }, [hostAlertsEnabled]);
+
+  // Sync existing Web Push subscription for current signed-in user & role
+  useEffect(() => {
+    let active = true;
+    if (!firebaseUser || !session) {
+      getCurrentPushState().then((st) => {
+        if (active) setBackgroundPushState(st);
+      });
+      return () => {
+        active = false;
+      };
+    }
+    syncExistingPushSubscription(firebaseUser, currentRole).then((st) => {
+      if (active) setBackgroundPushState(st);
+    });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser, session, currentRole]);
+
+  // Play chime when a background push arrives while app window is open
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'SWAGAT_PUSH_RECEIVED') {
+        playGateDoorbellChime();
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
 
   const stopDoorbellLoop = useCallback(() => {
     if (doorbellTimerRef.current) {
@@ -659,15 +701,20 @@ export default function App() {
     } catch {
       // ignore
     }
-    if ('Notification' in window && Notification.permission !== 'granted') {
-      try {
-        await Notification.requestPermission();
-      } catch {
-        // ignore
-      }
-    }
+    const pushRes = await enableBackgroundPush(firebaseUser, currentRole);
+    setBackgroundPushState(pushRes.state);
     playGateDoorbellChime();
-    showToast('Gate Bell & Lock-Screen Alerts enabled!');
+    showToast(pushRes.ok ? pushRes.message : 'Gate Bell active! ' + pushRes.message);
+  };
+
+  const handleEnableBackgroundPush = async () => {
+    unlockSharedAudioContext();
+    const pushRes = await enableBackgroundPush(firebaseUser, currentRole);
+    setBackgroundPushState(pushRes.state);
+    if (pushRes.ok) {
+      playGateDoorbellChime();
+    }
+    showToast(pushRes.message);
   };
 
   const handleShareInvite = useCallback(
@@ -682,14 +729,28 @@ export default function App() {
 
   const isCloudMode = Boolean(firebaseUser);
 
-  const saveCreateVisitor = async (rec: Omit<VisitorRecord, 'id'>) =>
-    isCloudMode ? fsCreateVisitor(rec) : createVisitor(rec);
+  const saveCreateVisitor = async (rec: Omit<VisitorRecord, 'id'>) => {
+    const created = isCloudMode ? await fsCreateVisitor(rec) : await createVisitor(rec);
+    if (created.status === 'PENDING' && isCloudMode) {
+      notifyHostsForWalkIn(created).catch(() => {});
+    }
+    return created;
+  };
 
   const saveUpdateVisitorStatus = async (id: string, status: VisitorStatus) => {
+    const targetVisitor = visitors.find((v) => v.id === id);
     if (isCloudMode) {
       await fsUpdateVisitorStatus(id, status);
     } else {
       await updateVisitorStatusApi(id, status);
+    }
+    if (
+      isCloudMode &&
+      targetVisitor &&
+      targetVisitor.status === 'PENDING' &&
+      (status === 'APPROVED' || status === 'DENIED')
+    ) {
+      notifyGuardsForDecision(targetVisitor, status).catch(() => {});
     }
   };
 
@@ -936,6 +997,8 @@ export default function App() {
           }
         />
 
+        <OfflineIndicator />
+
         {loading ? (
           <div className="flex-1 flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
             <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
@@ -991,6 +1054,8 @@ export default function App() {
                   <GuardView
                     visitors={visitors}
                     directory={directory}
+                    backgroundPushState={backgroundPushState}
+                    onEnableBackgroundPush={handleEnableBackgroundPush}
                     onEnforceGeofence={enforceGuardGeofence}
                     onCreateVisitor={async (rec) => {
                       await saveCreateVisitor(rec);
@@ -1018,6 +1083,7 @@ export default function App() {
                     directory={directory}
                     logoDataUrl={logoDataUrl}
                     hostAlertsEnabled={hostAlertsEnabled}
+                    backgroundPushState={backgroundPushState}
                     onEnableHostAlerts={handleEnableHostAlerts}
                     onRefreshVisitors={async () => {
                       if (!isCloudMode) {

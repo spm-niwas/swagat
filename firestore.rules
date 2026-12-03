@@ -187,6 +187,21 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPushSubscription(data) {
+      return data.keys().hasAll(['uid', 'role', 'endpoint', 'p256dh', 'auth', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'role', 'endpoint', 'p256dh', 'auth', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.role in ['host', 'guard', 'admin', 'superadmin'] &&
+        data.endpoint is string &&
+        data.endpoint.size() >= 20 &&
+        data.endpoint.size() <= 1000 &&
+        data.endpoint.matches('^https://(fcm\\.googleapis\\.com|updates\\.push\\.services\\.mozilla\\.com|web\\.push\\.apple\\.com|[a-z0-9\\-]+\\.notify\\.windows\\.com)/.*') &&
+        data.p256dh is string && data.p256dh.size() >= 10 && data.p256dh.size() <= 300 &&
+        data.auth is string && data.auth.size() >= 8 && data.auth.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // 0. Approved Admin Emails Collection
     match /approvedAdmins/{emailKey} {
       allow get: if isValidId(emailKey) && (
@@ -500,6 +515,38 @@ service cloud.firestore {
           'enabled', 'lat', 'lng', 'radiusMeters', 'logoDataUrl', 'updatedAt'
         ]);
       allow delete: if isSuperAdmin() && isValidId(settingId);
+    }
+
+    // 9. Web Push Subscriptions Collection (Zero PII — device push tokens only)
+    match /pushSubscriptions/{subId} {
+      allow get: if isValidId(subId) && isVerifiedUser() && (
+        isAdmin() ||
+        existing().uid == request.auth.uid
+      );
+      allow list: if isAdmin() ||
+        isGuard() ||
+        (isVerifiedUser() && (
+          resource.data.uid == request.auth.uid ||
+          resource.data.role == 'guard'
+        ));
+      allow create: if isVerifiedUser() &&
+        isValidId(subId) &&
+        isValidPushSubscription(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(subId) &&
+        isValidPushSubscription(incoming()) &&
+        existing().uid == request.auth.uid &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['role', 'endpoint', 'p256dh', 'auth', 'updatedAt']);
+      allow delete: if isValidId(subId) && isVerifiedUser() && (
+        isAdmin() ||
+        existing().uid == request.auth.uid
+      );
     }
   }
 }

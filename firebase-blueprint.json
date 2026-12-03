@@ -141,6 +141,21 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["enabled", "radiusMeters", "logoDataUrl", "updatedAt"]
+    },
+    "PushSubscription": {
+      "title": "Web Push Subscription",
+      "description": "Non-PII browser Web Push endpoint and encryption keys tied to a Firebase Auth UID and active role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["host", "guard", "admin", "superadmin"] },
+        "endpoint": { "type": "string", "minLength": 20, "maxLength": 1000 },
+        "p256dh": { "type": "string", "minLength": 10, "maxLength": 300 },
+        "auth": { "type": "string", "minLength": 8, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "endpoint", "p256dh", "auth", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -179,6 +194,10 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/CampusSettings" },
       "description": "Campus-wide settings such as geofence and branding."
+    },
+    "/pushSubscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/PushSubscription" },
+      "description": "Browser Web Push device tokens without PII for background lock-screen alerts."
     }
   }
 }
