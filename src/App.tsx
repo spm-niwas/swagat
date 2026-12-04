@@ -719,12 +719,23 @@ export default function App() {
 
   const handleShareInvite = useCallback(
     (name: string, email: string, phone?: string, unit?: string) => {
+      const targetEmail = email.trim().toLowerCase();
+      const myEmail = (session?.email || '').trim().toLowerCase();
+      const targetPhone = normalizeIndianMobile(phone || '');
+      const myPhone = normalizeIndianMobile(session?.phone || '');
+      if (
+        (myEmail && targetEmail && targetEmail === myEmail) ||
+        (myPhone && targetPhone && targetPhone === myPhone)
+      ) {
+        showToast('You cannot send an invite to yourself.');
+        return;
+      }
       const appUrl = window.location.href.split('?')[0];
       const unitLine = unit ? `\nAssigned: ${unit}` : '';
       const msg = `Namaste ${name}! Your Swagat access for *SPM NIWAS* is active.\n\nLink: ${appUrl}\nGoogle ID: ${email}${unitLine}\n\nOpen the link and tap *Continue with Google* using ${email}.`;
       setSharePayload({ name, email, phone, message: msg });
     },
-    []
+    [session?.email, session?.phone, showToast]
   );
 
   const isCloudMode = Boolean(firebaseUser);

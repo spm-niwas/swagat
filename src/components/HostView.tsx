@@ -371,6 +371,11 @@ export const HostView: React.FC<HostViewProps> = ({
       onShowToast('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9.');
       return;
     }
+    const myCleanPhone = normalizeIndianMobile(session?.phone || '');
+    if (cleanPhone && myCleanPhone && cleanPhone === myCleanPhone) {
+      onShowToast('You cannot send a guest invite to your own mobile number.');
+      return;
+    }
 
     const { zone, destination } = getSelectedDestination();
     const otp = String(Math.floor(1000 + Math.random() * 9000));
@@ -563,6 +568,17 @@ export const HostView: React.FC<HostViewProps> = ({
     }
     if (familyPhone.trim() && !isValidIndianMobile(cleanPhone)) {
       onShowToast('Enter a valid 10-digit Mobile starting with 6, 7, 8, or 9, or leave it blank.');
+      return;
+    }
+    const myCleanEmail = (session?.email || '').trim().toLowerCase();
+    const myCleanPhone = normalizeIndianMobile(session?.phone || '');
+    if (
+      (myCleanEmail && emailCheck.email === myCleanEmail) ||
+      (cleanPhone && myCleanPhone && cleanPhone === myCleanPhone)
+    ) {
+      const msg = 'You cannot add or send an invite to yourself.';
+      setFamilyEmailError(msg);
+      onShowToast(msg);
       return;
     }
 
@@ -816,6 +832,8 @@ export const HostView: React.FC<HostViewProps> = ({
             Authorised members of {allResidentialUnitsText}
           </h4>
           {groupedFlatMembers.map((m) => {
+            const canInvite =
+              viewerIsPrimary && !m.isSelf && !m.isPrimary && Boolean(m.email);
             const canDelete =
               viewerIsPrimary &&
               !m.isPrimary &&
@@ -859,11 +877,11 @@ export const HostView: React.FC<HostViewProps> = ({
                   )}
                 </div>
 
-                {viewerIsPrimary && (m.email || canDelete) && (
+                {(canInvite || canDelete) && (
                   <div
-                    className={`grid ${m.email && canDelete ? 'grid-cols-2' : 'grid-cols-1'} gap-2 pt-2 border-t border-slate-100 dark:border-slate-800`}
+                    className={`grid ${canInvite && canDelete ? 'grid-cols-2' : 'grid-cols-1'} gap-2 pt-2 border-t border-slate-100 dark:border-slate-800`}
                   >
-                    {m.email && (
+                    {canInvite && (
                       <button
                         type="button"
                         onClick={() => onShareInvite(m.name, m.email || '', m.phone, coveredText)}
