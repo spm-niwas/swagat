@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Moon, Power, Settings, Smartphone, Sun } from 'lucide-react';
+import { Moon, Power, Settings, Smartphone, Sun } from 'lucide-react';
 import type { DirectoryEntry, RoleType, UserSession } from '../types/swagat';
 import { displayIndianMobile, extractUnitName, isSameDirectoryUser } from '../utils/formatters';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -92,11 +92,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const details = getCategoryDetails();
   const isDirector = session?.role === 'superadmin';
   const isAdminUser = session?.role === 'admin' || session?.role === 'superadmin';
-  const showBackToAdmin = isAdminUser && currentRole !== session?.role;
-  const canSwitchToHostFromAdmin =
-    isAdminUser &&
-    (currentRole === 'admin' || currentRole === 'superadmin') &&
-    Boolean(session?.availableRoles?.includes('host'));
+  const adminHostSwitch: { targetRole: RoleType; label: string; isToHost: boolean } | null =
+    isAdminUser && session
+      ? (currentRole === 'admin' || currentRole === 'superadmin') &&
+        session.availableRoles?.includes('host')
+        ? { targetRole: 'host', label: 'Host', isToHost: true }
+        : currentRole !== session.role
+          ? {
+              targetRole: session.role,
+              label: isDirector ? 'Super Admin' : 'Admin',
+              isToHost: false,
+            }
+          : null
+      : null;
+
   const canSwitchGuardHost =
     !isAdminUser &&
     Boolean(session?.availableRoles?.includes('guard')) &&
@@ -126,28 +135,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0 relative" ref={menuRef}>
-          {showBackToAdmin && (
-            <button
-              type="button"
-              onClick={() => onSwitchRole(isDirector ? 'superadmin' : 'admin')}
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 dark:text-amber-300 dark:border-amber-800 text-sm font-bold transition whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{isDirector ? 'Super Admin' : 'Admin'}</span>
-            </button>
-          )}
-
-          {canSwitchToHostFromAdmin && (
-            <button
-              type="button"
-              onClick={() => onSwitchRole('host')}
-              className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800 text-sm font-bold transition whitespace-nowrap shrink-0"
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>My Host</span>
-            </button>
-          )}
-
           {canSwitchGuardHost && (
             <button
               type="button"
@@ -155,7 +142,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-950/50 dark:hover:bg-blue-900/60 dark:text-blue-300 dark:border-blue-800 text-sm font-bold transition whitespace-nowrap shrink-0"
             >
               <Smartphone className="w-3.5 h-3.5" />
-              <span>{currentRole === 'guard' ? 'My Host' : 'Gate'}</span>
+              <span>{currentRole === 'guard' ? 'Host' : 'Gate'}</span>
             </button>
           )}
 
@@ -209,7 +196,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   </p>
                   {session.email && (
                     <p className="font-sans text-sm font-medium text-slate-700 dark:text-slate-200 break-all">
-                      {session.email}
+                      Google ID: {session.email}
                     </p>
                   )}
                   {session.phone && (
@@ -229,7 +216,28 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   )}
                 </div>
               </div>
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end">
+              <div
+                className={`pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2 ${
+                  adminHostSwitch ? 'justify-between' : 'justify-end'
+                }`}
+              >
+                {adminHostSwitch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onSwitchRole(adminHostSwitch.targetRole);
+                    }}
+                    className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-sm font-bold border transition ${
+                      adminHostSwitch.isToHost
+                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:hover:bg-emerald-900/60 dark:text-emerald-300 dark:border-emerald-800'
+                        : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 dark:text-amber-300 dark:border-amber-800'
+                    }`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>{adminHostSwitch.label}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -238,7 +246,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
                   }}
                   aria-label="Logout"
                   title="Logout"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:border-rose-800 dark:text-rose-400 transition"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 dark:border-rose-800 dark:text-rose-400 transition shrink-0"
                 >
                   <Power className="w-4 h-4" />
                 </button>

@@ -550,7 +550,7 @@ export const HostView: React.FC<HostViewProps> = ({
     e.preventDefault();
     if (!viewerIsPrimary || primaryUnitsList.length === 0) return;
     if (familyLimitReached) {
-      onShowToast('One host can add only up to 2 family members.');
+      onShowToast('One Host can add only up to 2 family members.');
       return;
     }
     const name = familyName.trim();
@@ -632,7 +632,7 @@ export const HostView: React.FC<HostViewProps> = ({
             className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-bold transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Host Portal</span>
+            <span>Back to Host</span>
           </button>
           <span className="text-sm font-bold font-mono-tabular text-slate-500 dark:text-slate-400">
             {historyVisitors.length} {historyVisitors.length === 1 ? 'visit' : 'visits'}
@@ -736,7 +736,7 @@ export const HostView: React.FC<HostViewProps> = ({
             className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 text-sm font-bold transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Host Portal</span>
+            <span>Back to Host</span>
           </button>
           <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400 truncate max-w-[55%] text-right">
             {allResidentialUnitsText}
@@ -750,7 +750,7 @@ export const HostView: React.FC<HostViewProps> = ({
                 Family Member Limit Reached (2/2)
               </h3>
               <p className="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">
-                One host can add only up to 2 family members. Remove an existing family member below
+                One Host can add only up to 2 family members. Remove an existing family member below
                 if you want to add someone else.
               </p>
             </div>

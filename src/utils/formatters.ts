@@ -37,7 +37,7 @@ export function validateGoogleEmail(
 } {
   const email = String(raw || '').trim().toLowerCase();
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-    return { valid: false, email, error: 'Enter a valid Google ID email address.' };
+    return { valid: false, email, error: 'Enter a valid Google ID.' };
   }
   const domain = email.split('@')[1] || '';
   if (NON_GOOGLE_CONSUMER_DOMAINS.has(domain)) {

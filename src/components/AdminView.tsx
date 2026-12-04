@@ -467,7 +467,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const handleConfirmTagHost = async () => {
     if (!selectedTagHost || !selectedTagUnitValue) {
-      onShowToast('Select both a host and a housing unit.');
+      onShowToast('Select both a Host and a housing unit.');
       return;
     }
     if (!selectedTagHost.email) {
@@ -1045,7 +1045,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
-                Manage campus flats & tag them against hosts
+                Manage campus flats & tag them against Hosts
               </p>
               <button
                 type="button"
@@ -1145,7 +1145,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           setSelectedTagHostKey('');
                           setHostDropdownOpen(true);
                         }}
-                        placeholder="Search host name..."
+                        placeholder="Search Host name..."
                         aria-label="Search host name"
                         className="w-full min-h-[44px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl pl-8 pr-8 py-2 text-sm font-medium text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                       />
@@ -1168,7 +1168,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
                         <div className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                           {filteredTagHosts.length === 0 ? (
                             <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-3">
-                              No matching hosts found.
+                              No matching Hosts found.
                             </p>
                           ) : (
                             filteredTagHosts.map((h) => {

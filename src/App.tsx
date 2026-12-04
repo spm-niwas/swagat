@@ -238,7 +238,7 @@ export default function App() {
             setSession(null);
             setLoading(false);
             setAuthError(
-              `Access denied for "${resolved.email || 'this Google account'}". Ask your SPM NIWAS Admin or Primary Host to register this Google ID first.`
+              `Access denied for "${resolved.email || 'this Google ID'}". Ask your SPM NIWAS Admin or Primary Host to register this Google ID first.`
             );
             return;
           }
@@ -544,7 +544,7 @@ export default function App() {
     try {
       const user = await signInWithGoogleFirebase();
       if (user) {
-        showToast(`Signed in as ${user.email || user.displayName || 'Google User'}`);
+        showToast(`Signed in as ${user.email || user.displayName || 'Google ID'}`);
       } else {
         showToast('Redirecting to Google Sign-In...');
       }
@@ -567,7 +567,7 @@ export default function App() {
       await signOutFirebase().catch(() => {});
       const user = await signInWithGoogleFirebase();
       if (user) {
-        showToast(`Signed in as ${user.email || user.displayName || 'Google User'}`);
+        showToast(`Signed in as ${user.email || user.displayName || 'Google ID'}`);
       } else {
         showToast('Redirecting to Google Sign-In...');
       }
@@ -586,7 +586,7 @@ export default function App() {
       !isMobileDevice() &&
       !(isDevConsole && devPreviewOverride)
     ) {
-      showToast('Guard and Host portals can only be opened on a mobile device.');
+      showToast('Guard and Host views can only be opened on a mobile device.');
       return;
     }
     if (session) {
@@ -1042,7 +1042,7 @@ export default function App() {
                     Mobile Device Required
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {currentRole === 'guard' ? 'Guard Gate Console' : 'Host Portal'} can only be
+                    {currentRole === 'guard' ? 'Guard Gate Console' : 'Host'} can only be
                     opened on a mobile phone. Please open Swagat on your mobile device.
                   </p>
                 </div>
