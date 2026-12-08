@@ -12,8 +12,9 @@ export default function handler(req: VercelReq, res: VercelRes) {
     res.status(405).json({ error: 'Method not allowed' });
     return;
   }
-  const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
-  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '').trim();
+  const publicKey = cleanEnv(process.env.VAPID_PUBLIC_KEY);
+  const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
   const configured = Boolean(publicKey && privateKey);
 
   res.status(200).json({

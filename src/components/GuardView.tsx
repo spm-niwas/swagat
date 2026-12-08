@@ -65,6 +65,10 @@ export const GuardView: React.FC<GuardViewProps> = ({
   const [visitorIdProof, setVisitorIdProof] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
+  const [walkInPushFeedback, setWalkInPushFeedback] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
 
   const [seenPendingIds, setSeenPendingIds] = useState<string[]>(() => {
     try {
@@ -282,15 +286,21 @@ export const GuardView: React.FC<GuardViewProps> = ({
       setDestinationSearch('');
       setSelectedDestination('');
       if (pushRes && pushRes.sent > 0) {
-        onShowToast(`Walk-in alert & lock-screen push sent to ${destination}`);
+        const msg = `Walk-in alert & lock-screen push sent to ${destination}`;
+        setWalkInPushFeedback({ ok: true, message: msg });
+        onShowToast(msg);
       } else if (pushRes && (pushRes.targetCount === 0 || pushRes.subCount === 0)) {
-        onShowToast(
-          `Request sent to ${destination}. ${pushRes.error || 'Host needs to enable Lock-Screen Alerts.'}`
-        );
+        const msg = `Request sent to ${destination}. ${pushRes.error || 'Host needs to enable Lock-Screen Alerts.'}`;
+        setWalkInPushFeedback({ ok: false, message: msg });
+        onShowToast(msg);
       } else if (pushRes && pushRes.error) {
-        onShowToast(`Request sent to ${destination} (Push: ${pushRes.error})`);
+        const msg = `Request sent to ${destination} (Push: ${pushRes.error})`;
+        setWalkInPushFeedback({ ok: false, message: msg });
+        onShowToast(msg);
       } else {
-        onShowToast(`Approval request sent to ${destination}`);
+        const msg = `Approval request sent to ${destination}`;
+        setWalkInPushFeedback({ ok: true, message: msg });
+        onShowToast(msg);
       }
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Failed to submit walk-in visitor.');
@@ -791,6 +801,18 @@ export const GuardView: React.FC<GuardViewProps> = ({
           <span>{submitting ? 'Sending...' : 'Request Host Approval'}</span>
           <ArrowRight className="w-4 h-4" />
         </button>
+
+        {walkInPushFeedback && (
+          <p
+            className={`text-sm font-medium px-3 py-2 rounded-xl border ${
+              walkInPushFeedback.ok
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+            }`}
+          >
+            {walkInPushFeedback.message}
+          </p>
+        )}
       </form>
 
       {/* Link to Dedicated Live Gate Log Sub-View */}

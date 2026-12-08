@@ -67,8 +67,8 @@ interface HostViewProps {
   logoDataUrl?: string;
   hostAlertsEnabled: boolean;
   backgroundPushState: BackgroundPushState;
-  onEnableHostAlerts: () => Promise<void>;
-  onTestHostAlerts?: () => Promise<void>;
+  onEnableHostAlerts: () => Promise<{ ok: boolean; message: string } | void>;
+  onTestHostAlerts?: () => Promise<{ ok: boolean; message: string } | void>;
   onRefreshVisitors: () => Promise<void>;
   onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<void>;
   onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
@@ -98,6 +98,7 @@ export const HostView: React.FC<HostViewProps> = ({
   onShowToast,
 }) => {
   const [subView, setSubView] = useState<'main' | 'history' | 'family'>('main');
+  const [pushFeedback, setPushFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [wakeLockWanted, setWakeLockWanted] = useState(
     () => localStorage.getItem('swagat_host_wakelock_v1') === '1'
   );
@@ -1004,9 +1005,12 @@ export const HostView: React.FC<HostViewProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 if (onTestHostAlerts) {
-                  void onTestHostAlerts();
+                  const res = await onTestHostAlerts();
+                  if (res && typeof res.message === 'string') {
+                    setPushFeedback(res);
+                  }
                 } else {
                   unlockSharedAudioContext();
                   playGateDoorbellChime();
@@ -1019,7 +1023,12 @@ export const HostView: React.FC<HostViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={onEnableHostAlerts}
+              onClick={async () => {
+                const res = await onEnableHostAlerts();
+                if (res && typeof res.message === 'string') {
+                  setPushFeedback(res);
+                }
+              }}
               className={`min-h-[38px] px-3 py-1.5 rounded-xl font-bold text-sm transition ${
                 backgroundPushState === 'active'
                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
@@ -1034,6 +1043,18 @@ export const HostView: React.FC<HostViewProps> = ({
             </button>
           </div>
         </div>
+
+        {pushFeedback && (
+          <p
+            className={`text-sm font-medium px-3 py-2 rounded-xl border ${
+              pushFeedback.ok
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+            }`}
+          >
+            {pushFeedback.message}
+          </p>
+        )}
 
         {(hostAlertsEnabled || backgroundPushState === 'active') && (
           <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 text-sm">

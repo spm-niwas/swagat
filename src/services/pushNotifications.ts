@@ -159,6 +159,7 @@ export async function enableBackgroundPush(
 
   try {
     const reg = await navigator.serviceWorker.ready;
+    await reg.update().catch(() => {});
     const sub = await getOrCreateSubscription(reg, cfg.publicKey);
     const payload = extractSubscriptionPayload(sub);
     if (!payload) {
@@ -285,18 +286,36 @@ export async function sendTestBackgroundPush(
   }
   try {
     const reg = await navigator.serviceWorker.ready;
-    const sub = await getOrCreateSubscription(reg, cfg.publicKey);
-    const payload = extractSubscriptionPayload(sub);
+    await reg.update().catch(() => {});
+    let sub = await getOrCreateSubscription(reg, cfg.publicKey);
+    let payload = extractSubscriptionPayload(sub);
     if (!payload) {
       return { ok: false, message: 'Could not read device push key.' };
     }
     await fsSavePushSubscription(user, role, payload);
-    const result = await dispatchWebPush([payload], {
+    let result = await dispatchWebPush([payload], {
       title: 'Swagat Test Alert',
       body: 'Background push connected. Set Chrome notification sound in Android Settings if quiet.',
       url: '/',
       tag: `swagat-test-${Date.now()}`,
     });
+
+    if (!result.ok && result.error && /\b(401|403|404|410)\b|vapid|expired|unsubscribed/i.test(result.error)) {
+      await sub.unsubscribe().catch(() => {});
+      sub = await getOrCreateSubscription(reg, cfg.publicKey);
+      const renewedPayload = extractSubscriptionPayload(sub);
+      if (renewedPayload) {
+        payload = renewedPayload;
+        await fsSavePushSubscription(user, role, payload);
+        result = await dispatchWebPush([payload], {
+          title: 'Swagat Test Alert',
+          body: 'Background push re-synced. Set Chrome notification sound in Android Settings if quiet.',
+          url: '/',
+          tag: `swagat-test-${Date.now()}`,
+        });
+      }
+    }
+
     if (result.ok) {
       return { ok: true, message: 'Test chime & background push sent!' };
     }

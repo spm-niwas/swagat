@@ -707,8 +707,9 @@ async function startServer() {
 
   // Web Push endpoints (VAPID public config + authenticated dispatch)
   app.get('/api/push/config', (_req: Request, res: Response) => {
-    const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
-    const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
+    const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '').trim();
+    const publicKey = cleanEnv(process.env.VAPID_PUBLIC_KEY);
+    const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
     const configured = Boolean(publicKey && privateKey);
     res.json({
       configured,
@@ -735,9 +736,10 @@ async function startServer() {
       return;
     }
 
-    const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
-    const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-    const subject = (process.env.VAPID_SUBJECT || 'mailto:director@spmniwas.in').trim();
+    const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '').trim();
+    const publicKey = cleanEnv(process.env.VAPID_PUBLIC_KEY);
+    const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
+    const subject = cleanEnv(process.env.VAPID_SUBJECT) || 'mailto:director@spmniwas.in';
 
     if (!publicKey || !privateKey) {
       res.json({

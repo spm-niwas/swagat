@@ -93,9 +93,10 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     return;
   }
 
-  const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
-  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const subject = (process.env.VAPID_SUBJECT || 'mailto:director@spmniwas.in').trim();
+  const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '').trim();
+  const publicKey = cleanEnv(process.env.VAPID_PUBLIC_KEY);
+  const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
+  const subject = cleanEnv(process.env.VAPID_SUBJECT) || 'mailto:director@spmniwas.in';
 
   if (!publicKey || !privateKey) {
     res.status(200).json({
@@ -108,7 +109,16 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     return;
   }
 
-  const body = req.body || {};
+  let body: NonNullable<VercelReq['body']> = {};
+  if (typeof req.body === 'string') {
+    try {
+      body = JSON.parse(req.body) as NonNullable<VercelReq['body']>;
+    } catch {
+      body = {};
+    }
+  } else if (req.body && typeof req.body === 'object') {
+    body = req.body;
+  }
   const rawSubs = Array.isArray(body.subscriptions) ? body.subscriptions.slice(0, 50) : [];
   const validSubs = rawSubs.filter(
     (s) =>

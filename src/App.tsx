@@ -701,7 +701,7 @@ export default function App() {
     showToast('Signed out.');
   };
 
-  const handleEnableHostAlerts = async () => {
+  const handleEnableHostAlerts = async (): Promise<{ ok: boolean; message: string }> => {
     unlockSharedAudioContext();
     setHostAlertsEnabled(true);
     try {
@@ -723,7 +723,9 @@ export default function App() {
     const pushRes = await enableBackgroundPush(firebaseUser, currentRole);
     setBackgroundPushState(pushRes.state);
     playGateDoorbellChime();
-    showToast(pushRes.ok ? pushRes.message : 'Gate Bell active! ' + pushRes.message);
+    const message = pushRes.ok ? pushRes.message : 'Gate Bell active! ' + pushRes.message;
+    showToast(message);
+    return { ok: pushRes.ok, message };
   };
 
   const handleEnableBackgroundPush = async () => {
@@ -736,11 +738,12 @@ export default function App() {
     showToast(pushRes.message);
   };
 
-  const handleTestHostAlerts = async () => {
+  const handleTestHostAlerts = async (): Promise<{ ok: boolean; message: string }> => {
     unlockSharedAudioContext();
     playGateDoorbellChime();
     const res = await sendTestBackgroundPush(firebaseUser, currentRole);
     showToast(res.message);
+    return res;
   };
 
   const handleShareInvite = useCallback(
