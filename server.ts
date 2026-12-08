@@ -7,7 +7,9 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, type GenerateContentParameters } from '@google/genai';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { sendNotification, setVapidDetails } from 'web-push';
+import webpush from 'web-push';
+
+const { sendNotification, setVapidDetails } = webpush;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -705,154 +707,202 @@ async function startServer() {
     }
   });
 
+  const cleanPushEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '').trim();
+  const normalizePushKey = (v?: string) =>
+    cleanPushEnv(v).replace(/\s+/g, '').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const normalizePushSubject = (v?: string) => {
+    const raw = cleanPushEnv(v);
+    if (!raw) return 'mailto:director@spmniwas.in';
+    if (/^(mailto:|https?:\/\/)/i.test(raw)) return raw;
+    if (raw.includes('@')) return `mailto:${raw}`;
+    return `https://${raw}`;
+  };
+
   // Web Push endpoints (VAPID public config + authenticated dispatch)
   app.get('/api/push/config', (_req: Request, res: Response) => {
-    const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '').trim();
-    const publicKey = cleanEnv(process.env.VAPID_PUBLIC_KEY);
-    const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
-    const configured = Boolean(publicKey && privateKey);
-    res.json({
-      configured,
-      publicKey: configured ? publicKey : '',
-    });
+    const publicKey = normalizePushKey(process.env.VAPID_PUBLIC_KEY);
+    const privateKey = normalizePushKey(process.env.VAPID_PRIVATE_KEY);
+    const subject = normalizePushSubject(process.env.VAPID_SUBJECT);
+    if (!publicKey || !privateKey) {
+      res.json({
+        configured: false,
+        publicKey: '',
+      });
+      return;
+    }
+    try {
+      setVapidDetails(subject, publicKey, privateKey);
+      res.json({
+        configured: true,
+        publicKey,
+      });
+    } catch (err: unknown) {
+      res.json({
+        configured: false,
+        publicKey: '',
+        error: err instanceof Error ? err.message : 'Invalid VAPID configuration.',
+      });
+    }
   });
 
   app.post('/api/push/send', async (req: Request, res: Response) => {
-    const authHeader = String(req.headers.authorization || '');
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    if (!match?.[1]) {
-      res.status(401).json({ error: 'Missing Authorization Bearer token.' });
-      return;
-    }
-
     try {
-      const decoded = await getFirebaseAdminAuth().verifyIdToken(match[1].trim());
-      if (decoded.email_verified === false) {
-        res.status(403).json({ error: 'Verified Google email required.' });
+      const authHeader = String(req.headers.authorization || '');
+      const match = authHeader.match(/^Bearer\s+(.+)$/i);
+      if (!match?.[1]) {
+        res.status(401).json({ error: 'Missing Authorization Bearer token.' });
         return;
       }
-    } catch {
-      res.status(401).json({ error: 'Invalid or expired authentication token.' });
-      return;
-    }
 
-    const cleanEnv = (v?: string) => (v || '').trim().replace(/^["']|["']$/g, '').trim();
-    const publicKey = cleanEnv(process.env.VAPID_PUBLIC_KEY);
-    const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
-    const subject = cleanEnv(process.env.VAPID_SUBJECT) || 'mailto:director@spmniwas.in';
-
-    if (!publicKey || !privateKey) {
-      res.json({
-        ok: false,
-        configured: false,
-        sent: 0,
-        failed: 0,
-        staleEndpoints: [],
-      });
-      return;
-    }
-
-    const body = (req.body || {}) as {
-      subscriptions?: Array<{ endpoint?: string; p256dh?: string; auth?: string }>;
-      title?: string;
-      body?: string;
-      url?: string;
-      tag?: string;
-    };
-
-    const rawSubs = Array.isArray(body.subscriptions) ? body.subscriptions.slice(0, 50) : [];
-    const validSubs = rawSubs.filter(
-      (s) =>
-        s &&
-        typeof s.endpoint === 'string' &&
-        isTrustedPushEndpoint(s.endpoint) &&
-        typeof s.p256dh === 'string' &&
-        s.p256dh.length >= 10 &&
-        s.p256dh.length <= 300 &&
-        typeof s.auth === 'string' &&
-        s.auth.length >= 8 &&
-        s.auth.length <= 200
-    );
-
-    if (validSubs.length === 0) {
-      res.json({
-        ok: true,
-        configured: true,
-        sent: 0,
-        failed: 0,
-        staleEndpoints: [],
-      });
-      return;
-    }
-
-    setVapidDetails(subject, publicKey, privateKey);
-
-    const safeTitle = String(body.title || 'Swagat Gate Alert').trim().slice(0, 100);
-    const safeBody = String(body.body || 'New activity at SPM NIWAS Main Gate.')
-      .trim()
-      .slice(0, 240);
-    const safeUrl =
-      typeof body.url === 'string' && body.url.startsWith('/') && !body.url.startsWith('//')
-        ? body.url.slice(0, 120)
-        : '/';
-    const safeTag =
-      String(body.tag || 'swagat-gate-alert')
-        .replace(/[^a-zA-Z0-9_-]/g, '')
-        .slice(0, 64) || 'swagat-gate-alert';
-
-    const payloadJson = JSON.stringify({
-      title: safeTitle,
-      body: safeBody,
-      url: safeUrl,
-      tag: safeTag,
-      requireInteraction: true,
-      timestamp: Date.now(),
-    });
-
-    let sent = 0;
-    let failed = 0;
-    let lastError = '';
-    const staleEndpoints: string[] = [];
-
-    await Promise.allSettled(
-      validSubs.map(async (sub) => {
-        try {
-          await sendNotification(
-            {
-              endpoint: sub.endpoint!,
-              keys: {
-                p256dh: sub.p256dh!,
-                auth: sub.auth!,
-              },
-            },
-            payloadJson,
-            {
-              TTL: 300,
-              urgency: 'high',
-            }
-          );
-          sent++;
-        } catch (err: unknown) {
-          failed++;
-          const pushErr = err as { statusCode?: number; body?: string; message?: string };
-          const statusCode = pushErr?.statusCode;
-          if (statusCode === 404 || statusCode === 410) {
-            staleEndpoints.push(sub.endpoint!);
-          }
-          const detail = String(pushErr?.body || pushErr?.message || '').trim().slice(0, 120);
-          lastError = statusCode ? `Push ${statusCode}${detail ? `: ${detail}` : ''}` : detail || 'Push failed';
+      try {
+        const decoded = await getFirebaseAdminAuth().verifyIdToken(match[1].trim());
+        if (decoded.email_verified === false) {
+          res.status(403).json({ error: 'Verified Google email required.' });
+          return;
         }
-      })
-    );
+      } catch {
+        res.status(401).json({ error: 'Invalid or expired authentication token.' });
+        return;
+      }
 
-    res.json({
-      ok: sent > 0,
-      configured: true,
-      sent,
-      failed,
-      staleEndpoints,
-      ...(sent === 0 && lastError ? { error: lastError } : {}),
-    });
+      const publicKey = normalizePushKey(process.env.VAPID_PUBLIC_KEY);
+      const privateKey = normalizePushKey(process.env.VAPID_PRIVATE_KEY);
+      const subject = normalizePushSubject(process.env.VAPID_SUBJECT);
+
+      if (!publicKey || !privateKey) {
+        res.json({
+          ok: false,
+          configured: false,
+          sent: 0,
+          failed: 0,
+          staleEndpoints: [],
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as {
+        subscriptions?: Array<{ endpoint?: string; p256dh?: string; auth?: string }>;
+        title?: string;
+        body?: string;
+        url?: string;
+        tag?: string;
+      };
+
+      const rawSubs = Array.isArray(body.subscriptions) ? body.subscriptions.slice(0, 50) : [];
+      const validSubs = rawSubs.filter(
+        (s) =>
+          s &&
+          typeof s.endpoint === 'string' &&
+          isTrustedPushEndpoint(s.endpoint) &&
+          typeof s.p256dh === 'string' &&
+          s.p256dh.length >= 10 &&
+          s.p256dh.length <= 300 &&
+          typeof s.auth === 'string' &&
+          s.auth.length >= 8 &&
+          s.auth.length <= 200
+      );
+
+      if (validSubs.length === 0) {
+        res.json({
+          ok: true,
+          configured: true,
+          sent: 0,
+          failed: 0,
+          staleEndpoints: [],
+        });
+        return;
+      }
+
+      try {
+        setVapidDetails(subject, publicKey, privateKey);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Invalid VAPID key format.';
+        res.status(400).json({
+          ok: false,
+          configured: false,
+          sent: 0,
+          failed: validSubs.length,
+          staleEndpoints: [],
+          error: `Invalid VAPID setup: ${msg}`,
+        });
+        return;
+      }
+
+      const safeTitle = String(body.title || 'Swagat Gate Alert').trim().slice(0, 100);
+      const safeBody = String(body.body || 'New activity at SPM NIWAS Main Gate.')
+        .trim()
+        .slice(0, 240);
+      const safeUrl =
+        typeof body.url === 'string' && body.url.startsWith('/') && !body.url.startsWith('//')
+          ? body.url.slice(0, 120)
+          : '/';
+      const safeTag =
+        String(body.tag || 'swagat-gate-alert')
+          .replace(/[^a-zA-Z0-9_-]/g, '')
+          .slice(0, 64) || 'swagat-gate-alert';
+
+      const payloadJson = JSON.stringify({
+        title: safeTitle,
+        body: safeBody,
+        url: safeUrl,
+        tag: safeTag,
+        requireInteraction: true,
+        timestamp: Date.now(),
+      });
+
+      let sent = 0;
+      let failed = 0;
+      let lastError = '';
+      const staleEndpoints: string[] = [];
+
+      await Promise.allSettled(
+        validSubs.map(async (sub) => {
+          try {
+            await sendNotification(
+              {
+                endpoint: sub.endpoint!,
+                keys: {
+                  p256dh: sub.p256dh!,
+                  auth: sub.auth!,
+                },
+              },
+              payloadJson,
+              {
+                TTL: 300,
+                urgency: 'high',
+                vapidDetails: { subject, publicKey, privateKey },
+              }
+            );
+            sent++;
+          } catch (err: unknown) {
+            failed++;
+            const pushErr = err as { statusCode?: number; body?: string; message?: string };
+            const statusCode = pushErr?.statusCode;
+            if (statusCode === 404 || statusCode === 410) {
+              staleEndpoints.push(sub.endpoint!);
+            }
+            const detail = String(pushErr?.body || pushErr?.message || '').trim().slice(0, 140);
+            lastError = statusCode
+              ? `Push ${statusCode}${detail ? `: ${detail}` : ''}`
+              : detail || 'Push failed';
+          }
+        })
+      );
+
+      res.json({
+        ok: sent > 0,
+        configured: true,
+        sent,
+        failed,
+        staleEndpoints,
+        ...(sent === 0 && lastError ? { error: lastError } : {}),
+      });
+    } catch (err: unknown) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unexpected push server error.',
+      });
+    }
   });
 
   const httpServer = http.createServer(app);

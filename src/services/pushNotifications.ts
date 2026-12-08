@@ -19,6 +19,7 @@ export type BackgroundPushState =
 export interface PushConfigResponse {
   configured: boolean;
   publicKey: string;
+  error?: string;
 }
 
 let cachedConfig: PushConfigResponse | null = null;
@@ -97,6 +98,7 @@ export async function fetchPushConfig(forceRefresh = false): Promise<PushConfigR
     cachedConfig = {
       configured: Boolean(data.configured && data.publicKey),
       publicKey: String(data.publicKey || ''),
+      error: data.error ? String(data.error) : undefined,
     };
     return cachedConfig;
   } catch {
@@ -152,8 +154,9 @@ export async function enableBackgroundPush(
     return {
       ok: false,
       state: 'vapid_missing',
-      message:
-        'In-app Gate Bell active. Add VAPID keys in Secrets/Vercel to wake phones when locked.',
+      message: cfg.error
+        ? `Push key error: ${cfg.error}`
+        : 'In-app Gate Bell active. Add VAPID keys in Secrets/Vercel to wake phones when locked.',
     };
   }
 
@@ -282,7 +285,12 @@ export async function sendTestBackgroundPush(
   }
   const cfg = await fetchPushConfig(true);
   if (!cfg.configured || !cfg.publicKey) {
-    return { ok: false, message: 'Chime played! Add VAPID keys on server for off-screen push.' };
+    return {
+      ok: false,
+      message: cfg.error
+        ? `Chime played! Push key error: ${cfg.error}`
+        : 'Chime played! Add VAPID keys on server for off-screen push.',
+    };
   }
   try {
     const reg = await navigator.serviceWorker.ready;
