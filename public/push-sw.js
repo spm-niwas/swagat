@@ -26,15 +26,18 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const fallbackTag = 'swagat-gate-' + Date.now();
   const options = {
     body: String(payload.body || ''),
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
-    tag: String(payload.tag || 'swagat-gate-alert'),
+    tag: String(payload.tag || fallbackTag),
     renotify: true,
     requireInteraction: payload.requireInteraction !== false,
     vibrate: [300, 150, 300, 150, 450],
     silent: false,
+    timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
+    actions: [{ action: 'open', title: 'Open Swagat' }],
     data: {
       url: String(payload.url || '/'),
     },

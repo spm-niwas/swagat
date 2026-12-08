@@ -76,6 +76,7 @@ import {
   getCurrentPushState,
   notifyGuardsForDecision,
   notifyHostsForWalkIn,
+  sendTestBackgroundPush,
   syncExistingPushSubscription,
   type BackgroundPushState,
 } from './services/pushNotifications';
@@ -717,6 +718,13 @@ export default function App() {
     showToast(pushRes.message);
   };
 
+  const handleTestHostAlerts = async () => {
+    unlockSharedAudioContext();
+    playGateDoorbellChime();
+    const res = await sendTestBackgroundPush(firebaseUser, currentRole);
+    showToast(res.message);
+  };
+
   const handleShareInvite = useCallback(
     (name: string, email: string, phone?: string, unit?: string) => {
       const targetEmail = email.trim().toLowerCase();
@@ -1099,6 +1107,7 @@ export default function App() {
                     hostAlertsEnabled={hostAlertsEnabled}
                     backgroundPushState={backgroundPushState}
                     onEnableHostAlerts={handleEnableHostAlerts}
+                    onTestHostAlerts={handleTestHostAlerts}
                     onRefreshVisitors={async () => {
                       if (!isCloudMode) {
                         const data = await fetchAppState();

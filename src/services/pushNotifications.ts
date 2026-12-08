@@ -61,6 +61,31 @@ function extractSubscriptionPayload(sub: PushSubscription): PushSubscriptionPayl
   return { endpoint, p256dh, auth: authKey };
 }
 
+async function getOrCreateSubscription(
+  reg: ServiceWorkerRegistration,
+  publicKey: string
+): Promise<PushSubscription> {
+  const normalizedTarget = publicKey.replace(/=+$/, '');
+  let sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    const currentKey = arrayBufferToBase64Url(sub.options?.applicationServerKey ?? null).replace(
+      /=+$/,
+      ''
+    );
+    if (currentKey && currentKey !== normalizedTarget) {
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+  }
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey),
+    });
+  }
+  return sub;
+}
+
 export async function fetchPushConfig(forceRefresh = false): Promise<PushConfigResponse> {
   if (cachedConfig && !forceRefresh) return cachedConfig;
   try {
@@ -134,13 +159,7 @@ export async function enableBackgroundPush(
 
   try {
     const reg = await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) {
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(cfg.publicKey),
-      });
-    }
+    const sub = await getOrCreateSubscription(reg, cfg.publicKey);
     const payload = extractSubscriptionPayload(sub);
     if (!payload) {
       return {
@@ -180,13 +199,7 @@ export async function syncExistingPushSubscription(
 
   try {
     const reg = await navigator.serviceWorker.ready;
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) {
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(cfg.publicKey),
-      });
-    }
+    const sub = await getOrCreateSubscription(reg, cfg.publicKey);
     const payload = extractSubscriptionPayload(sub);
     if (!payload) return 'idle';
     await fsSavePushSubscription(user, role, payload);
@@ -199,16 +212,22 @@ export async function syncExistingPushSubscription(
 async function dispatchWebPush(
   subscriptions: PushSubscriptionPayload[],
   notification: { title: string; body: string; url?: string; tag?: string }
-): Promise<void> {
-  if (subscriptions.length === 0) return;
+): Promise<{ ok: boolean; sent: number; failed: number; error?: string }> {
+  if (subscriptions.length === 0) {
+    return { ok: false, sent: 0, failed: 0, error: 'No active device subscriptions found.' };
+  }
   const currentUser = auth.currentUser;
-  if (!currentUser) return;
+  if (!currentUser) {
+    return { ok: false, sent: 0, failed: 0, error: 'Not signed in.' };
+  }
   const cfg = await fetchPushConfig();
-  if (!cfg.configured) return;
+  if (!cfg.configured) {
+    return { ok: false, sent: 0, failed: 0, error: 'VAPID keys not configured on server.' };
+  }
 
   try {
     const token = await currentUser.getIdToken();
-    await fetch('/api/push/send', {
+    const res = await fetch('/api/push/send', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -219,8 +238,77 @@ async function dispatchWebPush(
         ...notification,
       }),
     });
-  } catch {
-    // non-blocking notification dispatch
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      configured?: boolean;
+      sent?: number;
+      failed?: number;
+      error?: string;
+    };
+    if (!res.ok) {
+      return {
+        ok: false,
+        sent: 0,
+        failed: subscriptions.length,
+        error: data.error || `Push server error (${res.status})`,
+      };
+    }
+    return {
+      ok: Boolean(data.ok && (data.sent ?? 0) > 0),
+      sent: Number(data.sent || 0),
+      failed: Number(data.failed || 0),
+      error: data.configured === false ? 'VAPID keys missing on server.' : data.error,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      sent: 0,
+      failed: subscriptions.length,
+      error: err instanceof Error ? err.message : 'Push request failed.',
+    };
+  }
+}
+
+export async function sendTestBackgroundPush(
+  user: User | null,
+  role: RoleType
+): Promise<{ ok: boolean; message: string }> {
+  if (!user || !isWebPushSupported()) {
+    return { ok: false, message: 'Chime played! Background push requires mobile browser login.' };
+  }
+  if (Notification.permission !== 'granted') {
+    return { ok: false, message: 'Tap Enable to grant background notification permission.' };
+  }
+  const cfg = await fetchPushConfig(true);
+  if (!cfg.configured || !cfg.publicKey) {
+    return { ok: false, message: 'Chime played! Add VAPID keys on server for off-screen push.' };
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await getOrCreateSubscription(reg, cfg.publicKey);
+    const payload = extractSubscriptionPayload(sub);
+    if (!payload) {
+      return { ok: false, message: 'Could not read device push key.' };
+    }
+    await fsSavePushSubscription(user, role, payload);
+    const result = await dispatchWebPush([payload], {
+      title: 'Swagat Test Alert',
+      body: 'Background push connected. Set Chrome notification sound in Android Settings if quiet.',
+      url: '/',
+      tag: `swagat-test-${Date.now()}`,
+    });
+    if (result.ok) {
+      return { ok: true, message: 'Test chime & background push sent!' };
+    }
+    return {
+      ok: false,
+      message: result.error || 'Chime played, but background push delivery failed.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'Background push test failed.',
+    };
   }
 }
 

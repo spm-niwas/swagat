@@ -831,6 +831,7 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
     record.entrySource === 'WALK_IN' || record.entrySource === 'PRE_APPROVED'
       ? record.entrySource
       : undefined;
+  const cleanHostUid = String(record.hostUid || '').trim().slice(0, 128);
   const payload: Record<string, unknown> = {
     visitorName: String(record.visitorName).trim().slice(0, 100),
     visitorPhone: String(record.visitorPhone || 'Pre-Approved').trim().slice(0, 30),
@@ -838,7 +839,7 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
     zone: (record.zone === 'RESIDENTIAL' ? 'RESIDENTIAL' : 'OFFICE') as AccessZone,
     destination: String(record.destination).trim().slice(0, 200),
     hostPhone: String(record.hostPhone || '').slice(0, 30),
-    hostUid: String(record.hostUid || uid).slice(0, 128),
+    ...(cleanHostUid ? { hostUid: cleanHostUid } : {}),
     createdByUid: uid,
     vehicleNumber: String(record.vehicleNumber || '').trim().toUpperCase().slice(0, 30),
     ...(cleanIdProof ? { idProof: cleanIdProof } : {}),

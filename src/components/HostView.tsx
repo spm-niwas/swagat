@@ -68,6 +68,7 @@ interface HostViewProps {
   hostAlertsEnabled: boolean;
   backgroundPushState: BackgroundPushState;
   onEnableHostAlerts: () => Promise<void>;
+  onTestHostAlerts?: () => Promise<void>;
   onRefreshVisitors: () => Promise<void>;
   onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<void>;
   onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
@@ -86,6 +87,7 @@ export const HostView: React.FC<HostViewProps> = ({
   hostAlertsEnabled,
   backgroundPushState,
   onEnableHostAlerts,
+  onTestHostAlerts,
   onRefreshVisitors,
   onCreateVisitor,
   onUpdateVisitorStatus,
@@ -385,16 +387,26 @@ export const HostView: React.FC<HostViewProps> = ({
     const matchedMembers = directory.filter(
       (d) => d.zone === zone && isSameUnit(d.unit, destination)
     );
-    const hostUids = Array.from(
-      new Set([
-        ...matchedMembers.map((d) => d.uid).filter((u): u is string => Boolean(u)),
-        ...(session?.uid ? [session.uid] : []),
-      ])
-    );
     const hostEmails = Array.from(
       new Set([
         ...matchedMembers.map((d) => (d.email || '').trim().toLowerCase()).filter(Boolean),
         ...(session?.email ? [session.email.trim().toLowerCase()] : []),
+      ])
+    );
+    const hostEmailSet = new Set(hostEmails);
+    const hostUids = Array.from(
+      new Set([
+        ...matchedMembers.map((d) => d.uid).filter((u): u is string => Boolean(u)),
+        ...matchedMembers.map((d) => d.primaryHostUid).filter((u): u is string => Boolean(u)),
+        ...directory
+          .filter(
+            (d) =>
+              Boolean(d.uid) &&
+              Boolean(d.email) &&
+              hostEmailSet.has((d.email || '').trim().toLowerCase())
+          )
+          .map((d) => d.uid as string),
+        ...(session?.uid ? [session.uid] : []),
       ])
     );
 
@@ -979,7 +991,7 @@ export const HostView: React.FC<HostViewProps> = ({
               </p>
               <p className="text-sm text-slate-500 dark:text-slate-400 truncate">
                 {backgroundPushState === 'active'
-                  ? 'Wakes phone with sound even when screen is off'
+                  ? 'Wakes phone via Android notification sound'
                   : backgroundPushState === 'denied'
                     ? 'Notification permission blocked in browser settings'
                     : backgroundPushState === 'vapid_missing'
@@ -993,8 +1005,12 @@ export const HostView: React.FC<HostViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                unlockSharedAudioContext();
-                playGateDoorbellChime();
+                if (onTestHostAlerts) {
+                  void onTestHostAlerts();
+                } else {
+                  unlockSharedAudioContext();
+                  playGateDoorbellChime();
+                }
               }}
               className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm transition inline-flex items-center gap-1"
             >

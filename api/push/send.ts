@@ -25,15 +25,21 @@ interface VercelRes {
   json: (data: unknown) => void;
 }
 
+const FALLBACK_FIREBASE_PROJECT_ID = 'gen-lang-client-0633855879';
+
 function getFirebaseProjectId(): string {
   try {
     const raw = fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8');
     const parsed = JSON.parse(raw) as { projectId?: string };
     if (parsed.projectId) return parsed.projectId;
   } catch {
-    // fallback to env
+    // fallback to env or configured projectId
   }
-  return (process.env.FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || '').trim();
+  return (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
+    FALLBACK_FIREBASE_PROJECT_ID
+  ).trim();
 }
 
 function getAdminAuth() {
@@ -148,6 +154,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     url: safeUrl,
     tag: safeTag,
     requireInteraction: true,
+    timestamp: Date.now(),
   });
 
   let sent = 0;
@@ -167,7 +174,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
           },
           payloadJson,
           {
-            TTL: 120,
+            TTL: 300,
             urgency: 'high',
           }
         );

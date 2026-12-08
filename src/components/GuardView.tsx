@@ -233,15 +233,27 @@ export const GuardView: React.FC<GuardViewProps> = ({
       );
       const exactMatch =
         matchedEntries.find((d) => formatDirectoryLabel(d) === destination) || matchedEntries[0];
-      const hostUids = Array.from(
-        new Set(matchedEntries.map((d) => d.uid).filter((u): u is string => Boolean(u)))
-      );
       const hostEmails = Array.from(
         new Set(
           matchedEntries
             .map((d) => (d.email || '').trim().toLowerCase())
             .filter(Boolean)
         )
+      );
+      const hostEmailSet = new Set(hostEmails);
+      const hostUids = Array.from(
+        new Set([
+          ...matchedEntries.map((d) => d.uid).filter((u): u is string => Boolean(u)),
+          ...matchedEntries.map((d) => d.primaryHostUid).filter((u): u is string => Boolean(u)),
+          ...directory
+            .filter(
+              (d) =>
+                Boolean(d.uid) &&
+                Boolean(d.email) &&
+                hostEmailSet.has((d.email || '').trim().toLowerCase())
+            )
+            .map((d) => d.uid as string),
+        ])
       );
 
       const now = Date.now();
