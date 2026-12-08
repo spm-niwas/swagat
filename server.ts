@@ -809,6 +809,7 @@ async function startServer() {
 
     let sent = 0;
     let failed = 0;
+    let lastError = '';
     const staleEndpoints: string[] = [];
 
     await Promise.allSettled(
@@ -831,20 +832,24 @@ async function startServer() {
           sent++;
         } catch (err: unknown) {
           failed++;
-          const statusCode = (err as { statusCode?: number })?.statusCode;
+          const pushErr = err as { statusCode?: number; body?: string; message?: string };
+          const statusCode = pushErr?.statusCode;
           if (statusCode === 404 || statusCode === 410) {
             staleEndpoints.push(sub.endpoint!);
           }
+          const detail = String(pushErr?.body || pushErr?.message || '').trim().slice(0, 120);
+          lastError = statusCode ? `Push ${statusCode}${detail ? `: ${detail}` : ''}` : detail || 'Push failed';
         }
       })
     );
 
     res.json({
-      ok: true,
+      ok: sent > 0,
       configured: true,
       sent,
       failed,
       staleEndpoints,
+      ...(sent === 0 && lastError ? { error: lastError } : {}),
     });
   });
 

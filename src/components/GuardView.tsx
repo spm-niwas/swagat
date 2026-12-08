@@ -24,7 +24,7 @@ import {
   isValidIndianMobile,
   normalizeIndianMobile,
 } from '../utils/formatters';
-import type { BackgroundPushState } from '../services/pushNotifications';
+import type { BackgroundPushState, WalkInPushResult } from '../services/pushNotifications';
 import { MobileInput } from './MobileInput';
 import { QrScannerModal } from './QrScannerModal';
 
@@ -34,7 +34,7 @@ interface GuardViewProps {
   backgroundPushState: BackgroundPushState;
   onEnableBackgroundPush: () => Promise<void>;
   onEnforceGeofence: () => boolean;
-  onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<void>;
+  onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<WalkInPushResult | void>;
   onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
   onOpenPassModal: (visitor: VisitorRecord) => void;
   onShowToast: (msg: string) => void;
@@ -257,7 +257,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
       );
 
       const now = Date.now();
-      await onCreateVisitor({
+      const pushRes = await onCreateVisitor({
         visitorName: name,
         visitorPhone: cleanPhone ? displayIndianMobile(cleanPhone) : 'Not Provided',
         visitorType,
@@ -281,7 +281,17 @@ export const GuardView: React.FC<GuardViewProps> = ({
       setVisitorIdProof('');
       setDestinationSearch('');
       setSelectedDestination('');
-      onShowToast(`Approval request sent to ${destination}`);
+      if (pushRes && pushRes.sent > 0) {
+        onShowToast(`Walk-in alert & lock-screen push sent to ${destination}`);
+      } else if (pushRes && (pushRes.targetCount === 0 || pushRes.subCount === 0)) {
+        onShowToast(
+          `Request sent to ${destination}. ${pushRes.error || 'Host needs to enable Lock-Screen Alerts.'}`
+        );
+      } else if (pushRes && pushRes.error) {
+        onShowToast(`Request sent to ${destination} (Push: ${pushRes.error})`);
+      } else {
+        onShowToast(`Approval request sent to ${destination}`);
+      }
     } catch (err) {
       onShowToast(err instanceof Error ? err.message : 'Failed to submit walk-in visitor.');
     } finally {

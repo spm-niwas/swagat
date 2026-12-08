@@ -79,6 +79,7 @@ import {
   sendTestBackgroundPush,
   syncExistingPushSubscription,
   type BackgroundPushState,
+  type WalkInPushResult,
 } from './services/pushNotifications';
 import {
   ConfirmActionModal,
@@ -175,6 +176,7 @@ export default function App() {
   // Modals & Toasts
   const [activePassVisitor, setActivePassVisitor] = useState<VisitorRecord | null>(null);
   const fsUnsubRef = useRef<(() => void) | null>(null);
+  const syncedOwnDestIdsRef = useRef<Set<string>>(new Set());
   const [confirmConfig, setConfirmConfig] = useState<ConfirmDialogConfig | null>(null);
   const [sharePayload, setSharePayload] = useState<{
     name: string;
@@ -337,19 +339,24 @@ export default function App() {
     }
   }, [directory, session]);
 
-  // Ensure any newly synced directory entries for the signed-in user get their UID bound
+  useEffect(() => {
+    syncedOwnDestIdsRef.current.clear();
+  }, [firebaseUser?.uid]);
+
+  // Ensure any newly synced directory entries & destinations for the signed-in user get their UID bound
   useEffect(() => {
     if (!firebaseUser || firebaseUser.emailVerified === false || directory.length === 0) return;
     const email = (firebaseUser.email || '').trim().toLowerCase();
     if (!email) return;
-    const unbound = directory.filter(
+    const toSync = directory.filter(
       (d) =>
         (d.zone === 'GUARD' || d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL') &&
         (d.email || '').trim().toLowerCase() === email &&
-        d.uid !== firebaseUser.uid
+        (d.uid !== firebaseUser.uid || !syncedOwnDestIdsRef.current.has(d.id))
     );
-    if (unbound.length > 0) {
-      fsBindUidToOwnDirectoryEntries(firebaseUser, unbound).catch(() => {});
+    if (toSync.length > 0) {
+      toSync.forEach((d) => syncedOwnDestIdsRef.current.add(d.id));
+      fsBindUidToOwnDirectoryEntries(firebaseUser, toSync).catch(() => {});
     }
   }, [firebaseUser, directory]);
 
@@ -702,6 +709,17 @@ export default function App() {
     } catch {
       // ignore
     }
+    if (firebaseUser && firebaseUser.emailVerified !== false) {
+      const myEmail = (firebaseUser.email || '').trim().toLowerCase();
+      const ownEntries = directory.filter(
+        (d) =>
+          (d.zone === 'GUARD' || d.zone === 'OFFICE' || d.zone === 'RESIDENTIAL') &&
+          (d.email || '').trim().toLowerCase() === myEmail
+      );
+      if (ownEntries.length > 0) {
+        fsBindUidToOwnDirectoryEntries(firebaseUser, ownEntries).catch(() => {});
+      }
+    }
     const pushRes = await enableBackgroundPush(firebaseUser, currentRole);
     setBackgroundPushState(pushRes.state);
     playGateDoorbellChime();
@@ -748,12 +766,18 @@ export default function App() {
 
   const isCloudMode = Boolean(firebaseUser);
 
-  const saveCreateVisitor = async (rec: Omit<VisitorRecord, 'id'>) => {
+  const saveCreateVisitor = async (rec: Omit<VisitorRecord, 'id'>): Promise<WalkInPushResult | void> => {
     const created = isCloudMode ? await fsCreateVisitor(rec) : await createVisitor(rec);
     if (created.status === 'PENDING' && isCloudMode) {
-      notifyHostsForWalkIn(created).catch(() => {});
+      return notifyHostsForWalkIn(created).catch((err) => ({
+        ok: false,
+        sent: 0,
+        failed: 0,
+        targetCount: 0,
+        subCount: 0,
+        error: err instanceof Error ? err.message : 'Push dispatch failed.',
+      }));
     }
-    return created;
   };
 
   const saveUpdateVisitorStatus = async (id: string, status: VisitorStatus) => {
@@ -784,7 +808,22 @@ export default function App() {
 
   const saveCreateDirectoryEntries = async (
     entries: Array<Omit<DirectoryEntry, 'id'> & { id?: string }>
-  ) => (isCloudMode ? fsCreateDirectoryEntries(entries) : createDirectoryEntriesApi(entries));
+  ) => {
+    const enriched = entries.map((entry) => {
+      if (entry.uid) return entry;
+      const entryEmail = (entry.email || '').trim().toLowerCase();
+      if (!entryEmail) return entry;
+      const knownUid =
+        (firebaseUser?.email && firebaseUser.email.trim().toLowerCase() === entryEmail
+          ? firebaseUser.uid
+          : '') ||
+        directory.find(
+          (d) => Boolean(d.uid) && (d.email || '').trim().toLowerCase() === entryEmail
+        )?.uid;
+      return knownUid ? { ...entry, uid: knownUid } : entry;
+    });
+    return isCloudMode ? fsCreateDirectoryEntries(enriched) : createDirectoryEntriesApi(enriched);
+  };
 
   const saveUpdateDirectoryEntry = async (id: string, patch: Partial<DirectoryEntry>) => {
     if (isCloudMode) {
@@ -1079,9 +1118,7 @@ export default function App() {
                     backgroundPushState={backgroundPushState}
                     onEnableBackgroundPush={handleEnableBackgroundPush}
                     onEnforceGeofence={enforceGuardGeofence}
-                    onCreateVisitor={async (rec) => {
-                      await saveCreateVisitor(rec);
-                    }}
+                    onCreateVisitor={saveCreateVisitor}
                     onUpdateVisitorStatus={async (id, st) => {
                       await saveUpdateVisitorStatus(id, st);
                       const labels: Record<VisitorStatus, string> = {

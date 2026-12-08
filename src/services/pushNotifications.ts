@@ -312,23 +312,58 @@ export async function sendTestBackgroundPush(
   }
 }
 
-export async function notifyHostsForWalkIn(visitor: VisitorRecord): Promise<void> {
+export interface WalkInPushResult {
+  ok: boolean;
+  sent: number;
+  failed: number;
+  targetCount: number;
+  subCount: number;
+  error?: string;
+}
+
+export async function notifyHostsForWalkIn(visitor: VisitorRecord): Promise<WalkInPushResult> {
   const targetUids = Array.from(
     new Set(
       [visitor.hostUid || '', ...(Array.isArray(visitor.hostUids) ? visitor.hostUids : [])]
         .map((u) => String(u || '').trim())
-        .filter(Boolean)
+        .filter((u) => Boolean(u) && u !== 'undefined' && u !== 'null')
     )
   );
-  if (targetUids.length === 0) return;
+  if (targetUids.length === 0) {
+    return {
+      ok: false,
+      sent: 0,
+      failed: 0,
+      targetCount: 0,
+      subCount: 0,
+      error: 'Host has not signed in to link their device yet.',
+    };
+  }
   const subs = await fsGetPushSubscriptionsForHostUids(targetUids);
-  if (subs.length === 0) return;
-  await dispatchWebPush(subs, {
+  if (subs.length === 0) {
+    return {
+      ok: false,
+      sent: 0,
+      failed: 0,
+      targetCount: targetUids.length,
+      subCount: 0,
+      error: 'Host has not enabled Lock-Screen Alerts on their phone yet.',
+    };
+  }
+  const res = await dispatchWebPush(subs, {
     title: `Guest at Main Gate — ${visitor.visitorName}`,
     body: `${visitor.visitorType} for ${visitor.destination}. Tap to Approve or Deny.`,
     url: '/',
     tag: `walkin-${visitor.id}`,
   });
+  return {
+    ok: res.ok,
+    sent: res.sent,
+    failed: res.failed,
+    targetCount: targetUids.length,
+    subCount: subs.length,
+    error: res.error,
+  };
 }
 
 export async function notifyGuardsForDecision(

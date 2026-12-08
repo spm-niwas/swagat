@@ -317,11 +317,13 @@ export async function fsBindUidToOwnDirectoryEntries(
       continue;
     }
     const entryEmail = (entry.email || '').trim().toLowerCase();
-    if (entryEmail !== userEmail || entry.uid === user.uid) continue;
-    await updateDoc(doc(db, 'directory', entry.id), {
-      uid: user.uid,
-      updatedAt: serverTimestamp(),
-    }).catch(() => {});
+    if (entryEmail !== userEmail) continue;
+    if (entry.uid !== user.uid) {
+      await updateDoc(doc(db, 'directory', entry.id), {
+        uid: user.uid,
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
     if (entry.zone === 'OFFICE' || entry.zone === 'RESIDENTIAL') {
       await updateDoc(doc(db, 'destinations', `dest_${entry.id}`), {
         hostUid: user.uid,
@@ -870,7 +872,7 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
     zone: payload.zone as AccessZone,
     destination: String(payload.destination),
     hostPhone: String(payload.hostPhone),
-    hostUid: String(payload.hostUid),
+    hostUid: cleanHostUid,
     hostUids: hostUidsList,
     hostEmails: hostEmailsList,
     createdByUid: uid,
@@ -1266,8 +1268,9 @@ export interface PushSubscriptionPayload {
   auth: string;
 }
 
-export function makePushSubDocId(endpoint: string): string {
-  return `sub_${hashString(endpoint)}_${endpoint.length}`;
+export function makePushSubDocId(endpoint: string, uid = ''): string {
+  const key = uid ? `${uid}|${endpoint}` : endpoint;
+  return `sub_${hashString(key)}_${endpoint.length}`;
 }
 
 export async function fsSavePushSubscription(
@@ -1276,7 +1279,7 @@ export async function fsSavePushSubscription(
   sub: PushSubscriptionPayload
 ): Promise<void> {
   if (!user.uid || !sub.endpoint || !sub.p256dh || !sub.auth) return;
-  const subId = makePushSubDocId(sub.endpoint);
+  const subId = makePushSubDocId(sub.endpoint, user.uid);
   const ref = doc(db, 'pushSubscriptions', subId);
   try {
     const snap = await getDoc(ref).catch(() => null);
