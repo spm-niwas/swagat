@@ -254,7 +254,12 @@ export async function ensureAndResolveFirebaseUser(user: User): Promise<Resolved
         }
       }
     }
-    const rawCreatedAt = guardSnap?.data()?.createdAt;
+    let rawCreatedAt = guardSnap?.data()?.createdAt;
+    if (!(rawCreatedAt instanceof Timestamp)) {
+      await new Promise((r) => setTimeout(r, 250));
+      guardSnap = await getDocFromServer(guardRef).catch(() => getDoc(guardRef).catch(() => null));
+      rawCreatedAt = guardSnap?.data()?.createdAt;
+    }
     guardJoinedAt = rawCreatedAt instanceof Timestamp ? rawCreatedAt : Timestamp.now();
   }
 

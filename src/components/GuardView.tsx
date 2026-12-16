@@ -492,6 +492,26 @@ export const GuardView: React.FC<GuardViewProps> = ({
         </div>
       </form>
 
+      {/* Live Gate Log Quick Access */}
+      <button
+        type="button"
+        onClick={() => setShowGateLog(true)}
+        className="w-full min-h-[60px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 active:scale-[0.99] rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
+      >
+        <div className="flex items-center gap-3">
+          <span className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center shrink-0">
+            <ClipboardList className="w-5 h-5" />
+          </span>
+          <div className="text-left">
+            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Live Gate Log</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              {visibleVisitors.length} entries · Active passes, approvals & check-outs
+            </p>
+          </div>
+        </div>
+        <ArrowRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
+      </button>
+
       {/* Guard Lock-Screen Host Approval Alerts */}
       {backgroundPushState !== 'unsupported' && (
         <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2.5">
@@ -837,26 +857,6 @@ export const GuardView: React.FC<GuardViewProps> = ({
           </p>
         )}
       </form>
-
-      {/* Link to Dedicated Live Gate Log Sub-View */}
-      <button
-        type="button"
-        onClick={() => setShowGateLog(true)}
-        className="w-full min-h-[60px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 active:scale-[0.99] rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
-      >
-        <div className="flex items-center gap-3">
-          <span className="w-10 h-10 rounded-xl bg-slate-900 dark:bg-slate-800 text-white flex items-center justify-center shrink-0">
-            <ClipboardList className="w-5 h-5" />
-          </span>
-          <div className="text-left">
-            <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Live Gate Log</p>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              {visibleVisitors.length} entries · Active passes, approvals & check-outs
-            </p>
-          </div>
-        </div>
-        <ArrowRight className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
-      </button>
 
       <QrScannerModal
         open={qrScannerOpen}

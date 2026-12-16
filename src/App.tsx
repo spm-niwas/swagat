@@ -1171,7 +1171,9 @@ export default function App() {
                     visitors={visitors}
                     directory={directory}
                     guardJoinedAtMs={
-                      session.role === 'admin' || session.role === 'superadmin'
+                      devPreviewOverride ||
+                      session.role === 'admin' ||
+                      session.role === 'superadmin'
                         ? undefined
                         : (session.guardJoinedAtMs ?? session.loggedInAt ?? Date.now())
                     }
