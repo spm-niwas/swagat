@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -31,9 +31,11 @@ import { QrScannerModal } from './QrScannerModal';
 interface GuardViewProps {
   visitors: VisitorRecord[];
   directory: DirectoryEntry[];
+  guardJoinedAtMs?: number;
   backgroundPushState: BackgroundPushState;
   onEnableBackgroundPush: () => Promise<void>;
   onEnforceGeofence: () => boolean;
+  onLookupPreApprovedPass?: (code: string) => Promise<VisitorRecord | null>;
   onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<WalkInPushResult | void>;
   onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
   onOpenPassModal: (visitor: VisitorRecord) => void;
@@ -43,9 +45,11 @@ interface GuardViewProps {
 export const GuardView: React.FC<GuardViewProps> = ({
   visitors,
   directory,
+  guardJoinedAtMs,
   backgroundPushState,
   onEnableBackgroundPush,
   onEnforceGeofence,
+  onLookupPreApprovedPass,
   onCreateVisitor,
   onUpdateVisitorStatus,
   onOpenPassModal,
@@ -102,8 +106,13 @@ export const GuardView: React.FC<GuardViewProps> = ({
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  const visibleVisitors = useMemo(() => {
+    if (typeof guardJoinedAtMs !== 'number') return visitors;
+    return visitors.filter((v) => (v.updatedAt || v.createdAt) >= guardJoinedAtMs);
+  }, [visitors, guardJoinedAtMs]);
+
   useEffect(() => {
-    const pendingIdsNow = visitors.filter((v) => v.status === 'PENDING').map((v) => v.id);
+    const pendingIdsNow = visibleVisitors.filter((v) => v.status === 'PENDING').map((v) => v.id);
     if (pendingIdsNow.length > 0) {
       setSeenPendingIds((prev) => {
         const merged = Array.from(new Set([...prev, ...pendingIdsNow])).slice(-200);
@@ -121,11 +130,11 @@ export const GuardView: React.FC<GuardViewProps> = ({
 
     const prevMap = prevStatusByIdRef.current;
     const nextMap = new Map<string, VisitorStatus>();
-    for (const v of visitors) {
+    for (const v of visibleVisitors) {
       nextMap.set(v.id, v.status);
     }
     if (prevMap) {
-      const newlyApproved = visitors.find(
+      const newlyApproved = visibleVisitors.find(
         (v) => v.status === 'APPROVED' && prevMap.get(v.id) === 'PENDING'
       );
       if (newlyApproved) {
@@ -133,7 +142,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
           `Host approved walk-in: ${newlyApproved.visitorName} (${newlyApproved.destination})`
         );
       }
-      const newlyDenied = visitors.find(
+      const newlyDenied = visibleVisitors.find(
         (v) => v.status === 'DENIED' && prevMap.get(v.id) === 'PENDING'
       );
       if (newlyDenied) {
@@ -143,7 +152,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
       }
     }
     prevStatusByIdRef.current = nextMap;
-  }, [visitors, onShowToast]);
+  }, [visibleVisitors, onShowToast]);
 
   const dismissDecisionBanner = (id: string) => {
     setDismissedApprovedIds((prev) => {
@@ -158,7 +167,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
     });
   };
 
-  const walkInDecisions = visitors.filter(
+  const walkInDecisions = visibleVisitors.filter(
     (v) =>
       (v.status === 'APPROVED' || v.status === 'DENIED') &&
       !dismissedApprovedIds.includes(v.id) &&
@@ -189,9 +198,12 @@ export const GuardView: React.FC<GuardViewProps> = ({
       onShowToast('Enter a valid 4-digit OTP code.');
       return;
     }
-    const match = visitors.find(
+    let match = visibleVisitors.find(
       (v) => v.passCode === code && (v.status === 'PRE_APPROVED' || v.status === 'APPROVED')
     );
+    if (!match && onLookupPreApprovedPass) {
+      match = (await onLookupPreApprovedPass(code)) || undefined;
+    }
     if (!match) {
       onShowToast('Invalid or expired OTP code.');
       return;
@@ -322,17 +334,17 @@ export const GuardView: React.FC<GuardViewProps> = ({
             <span>Back to Gate Check-In</span>
           </button>
           <span className="text-sm font-bold font-mono-tabular text-slate-500 dark:text-slate-400">
-            {visitors.length} entries
+            {visibleVisitors.length} entries
           </span>
         </div>
 
         <div className="space-y-2.5">
-          {visitors.length === 0 ? (
+          {visibleVisitors.length === 0 ? (
             <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800">
-              No gate entries recorded yet today.
+              No gate entries recorded yet.
             </div>
           ) : (
-            visitors.map((v) => {
+            visibleVisitors.map((v) => {
               const isOffice = v.zone === 'OFFICE';
               const statusLabelMap: Record<VisitorStatus, { text: string; cls: string }> = {
                 PENDING: { text: 'Pending', cls: 'text-amber-700 dark:text-amber-400' },
@@ -828,7 +840,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
           <div className="text-left">
             <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Live Gate Log</p>
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              {visitors.length} entries · Active passes, approvals & check-outs
+              {visibleVisitors.length} entries · Active passes, approvals & check-outs
             </p>
           </div>
         </div>

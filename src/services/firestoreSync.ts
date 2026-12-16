@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   onSnapshot,
   query,
@@ -141,6 +142,7 @@ export interface ResolvedFirebaseUser {
   availableRoles: RoleType[];
   isAdmin: boolean;
   isGuard: boolean;
+  guardJoinedAt?: Timestamp;
   name: string;
   email: string;
   phone: string;
@@ -199,15 +201,18 @@ export async function ensureAndResolveFirebaseUser(user: User): Promise<Resolved
     }
   }
 
-  const guardEntries = matchedDirDocs.filter((e) => e.data.zone === 'GUARD');
+  const guardEntries = matchedDirDocs
+    .filter((e) => e.data.zone === 'GUARD')
+    .sort((a, b) => toMillis(b.data.createdAt) - toMillis(a.data.createdAt));
   const hostEntries = matchedDirDocs.filter(
     (e) => e.data.zone === 'OFFICE' || e.data.zone === 'RESIDENTIAL'
   );
 
+  let guardJoinedAt: Timestamp | undefined;
   if (guardEntries.length > 0 && emailVerified) {
     const firstGuard = guardEntries[0];
     const guardRef = doc(db, 'guards', user.uid);
-    const guardSnap = await getDoc(guardRef).catch(() => null);
+    let guardSnap = await getDocFromServer(guardRef).catch(() => getDoc(guardRef).catch(() => null));
     if (!guardSnap || !guardSnap.exists()) {
       try {
         await setDoc(guardRef, {
@@ -218,9 +223,35 @@ export async function ensureAndResolveFirebaseUser(user: User): Promise<Resolved
           claimProof: firstGuard.id,
           createdAt: serverTimestamp(),
         });
+        guardSnap = await getDocFromServer(guardRef).catch(() => getDoc(guardRef).catch(() => null));
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `guards/${user.uid}`);
       }
+    } else {
+      const guardData = guardSnap.data();
+      const existingClaimProof = String(guardData?.claimProof || '');
+      const hasActiveClaimProof =
+        Boolean(existingClaimProof) && guardEntries.some((e) => e.id === existingClaimProof);
+      const existingCreatedMs = toMillis(guardData?.createdAt);
+      const firstGuardCreatedMs = toMillis(firstGuard.data.createdAt);
+      if (!hasActiveClaimProof && firstGuardCreatedMs > existingCreatedMs) {
+        try {
+          await updateDoc(guardRef, {
+            email: (email || `${user.uid}@spmniwas.local`).slice(0, 120),
+            name: String(firstGuard.data.name || displayName).slice(0, 100),
+            gateUnit: String(firstGuard.data.unit || 'Main Gate').slice(0, 80),
+            claimProof: firstGuard.id,
+            createdAt: serverTimestamp(),
+          });
+          guardSnap = await getDocFromServer(guardRef).catch(() => getDoc(guardRef).catch(() => null));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `guards/${user.uid}`);
+        }
+      }
+    }
+    const rawCreatedAt = guardSnap?.data()?.createdAt;
+    if (rawCreatedAt instanceof Timestamp) {
+      guardJoinedAt = rawCreatedAt;
     }
   }
 
@@ -299,6 +330,7 @@ export async function ensureAndResolveFirebaseUser(user: User): Promise<Resolved
     availableRoles,
     isAdmin,
     isGuard,
+    guardJoinedAt,
     name: resolvedName,
     email,
     phone: resolvedPhone,
@@ -684,54 +716,147 @@ export function subscribeFirestoreCampusState(
   }
 
   // 4. Visitors
-  if (resolved.isAdmin || resolved.isGuard) {
+  const mapVisitorDocs = (docs: Array<{ id: string; data: () => Record<string, unknown> }>) =>
+    docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        visitorName: String(data.visitorName || ''),
+        visitorPhone: String(data.visitorPhone || ''),
+        visitorType: String(data.visitorType || 'Personal Guest'),
+        zone: (data.zone === 'RESIDENTIAL' ? 'RESIDENTIAL' : 'OFFICE') as AccessZone,
+        destination: String(data.destination || ''),
+        hostPhone: data.hostPhone ? String(data.hostPhone) : '',
+        hostUid: data.hostUid ? String(data.hostUid) : '',
+        hostUids: Array.isArray(data.hostUids) ? data.hostUids.map(String) : undefined,
+        hostEmails: Array.isArray(data.hostEmails) ? data.hostEmails.map(String) : undefined,
+        createdByUid: data.createdByUid ? String(data.createdByUid) : '',
+        vehicleNumber: String(data.vehicleNumber || ''),
+        idProof: data.idProof ? String(data.idProof) : '',
+        ...(data.entrySource === 'WALK_IN' || data.entrySource === 'PRE_APPROVED'
+          ? { entrySource: data.entrySource as 'WALK_IN' | 'PRE_APPROVED' }
+          : {}),
+        passCode: String(data.passCode || ''),
+        status: (data.status || 'PENDING') as VisitorStatus,
+        createdAt: toMillis(data.createdAt),
+        updatedAt: data.updatedAt ? toMillis(data.updatedAt) : toMillis(data.createdAt),
+        timeLabel: String(data.timeLabel || ''),
+      };
+    });
+
+  if (resolved.isAdmin) {
     unsubs.push(
       onSnapshot(
         collection(db, 'visitors'),
         (snap) => {
-          const list: VisitorRecord[] = snap.docs
-            .map((d) => {
-              const data = d.data();
-              return {
-                id: d.id,
-                visitorName: String(data.visitorName || ''),
-                visitorPhone: String(data.visitorPhone || ''),
-                visitorType: String(data.visitorType || 'Personal Guest'),
-                zone: (data.zone === 'RESIDENTIAL' ? 'RESIDENTIAL' : 'OFFICE') as AccessZone,
-                destination: String(data.destination || ''),
-                hostPhone: data.hostPhone ? String(data.hostPhone) : '',
-                hostUid: data.hostUid ? String(data.hostUid) : '',
-                hostUids: Array.isArray(data.hostUids) ? data.hostUids.map(String) : undefined,
-                hostEmails: Array.isArray(data.hostEmails) ? data.hostEmails.map(String) : undefined,
-                createdByUid: data.createdByUid ? String(data.createdByUid) : '',
-                vehicleNumber: String(data.vehicleNumber || ''),
-                idProof: data.idProof ? String(data.idProof) : '',
-                ...(data.entrySource === 'WALK_IN' || data.entrySource === 'PRE_APPROVED'
-                  ? { entrySource: data.entrySource as 'WALK_IN' | 'PRE_APPROVED' }
-                  : {}),
-                passCode: String(data.passCode || ''),
-                status: (data.status || 'PENDING') as VisitorStatus,
-                createdAt: toMillis(data.createdAt),
-                updatedAt: data.updatedAt ? toMillis(data.updatedAt) : toMillis(data.createdAt),
-                timeLabel: String(data.timeLabel || ''),
-              };
-            })
-            .sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+          const list = mapVisitorDocs(snap.docs).sort(
+            (a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt)
+          );
           onState({ visitors: list });
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
       )
     );
   } else {
-    const mapVisitorDocs = (docs: Array<{ id: string; data: () => Record<string, unknown> }>) =>
-      docs.map((d) => {
+    let guardJoinedList: VisitorRecord[] = [];
+    let hosted: VisitorRecord[] = [];
+    let created: VisitorRecord[] = [];
+    let unitHosted: VisitorRecord[] = [];
+    let emailHosted: VisitorRecord[] = [];
+    const emitMerged = () => {
+      const merged = new Map<string, VisitorRecord>();
+      for (const v of [...guardJoinedList, ...hosted, ...created, ...unitHosted, ...emailHosted]) {
+        merged.set(v.id, v);
+      }
+      onState({
+        visitors: Array.from(merged.values()).sort(
+          (a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt)
+        ),
+      });
+    };
+
+    if (resolved.isGuard) {
+      const minJoinedTs = resolved.guardJoinedAt || Timestamp.now();
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'visitors'), where('updatedAt', '>=', minJoinedTs)),
+          (snap) => {
+            guardJoinedList = mapVisitorDocs(snap.docs);
+            emitMerged();
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
+        )
+      );
+    }
+
+    if (!resolved.isGuard || resolved.availableRoles.includes('host')) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'visitors'), where('hostUid', '==', user.uid)),
+          (snap) => {
+            hosted = mapVisitorDocs(snap.docs);
+            emitMerged();
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'visitors'), where('createdByUid', '==', user.uid)),
+          (snap) => {
+            created = mapVisitorDocs(snap.docs);
+            emitMerged();
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'visitors'), where('hostUids', 'array-contains', user.uid)),
+          (snap) => {
+            unitHosted = mapVisitorDocs(snap.docs);
+            emitMerged();
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
+        )
+      );
+      if (userEmail) {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'visitors'), where('hostEmails', 'array-contains', userEmail)),
+            (snap) => {
+              emailHosted = mapVisitorDocs(snap.docs);
+              emitMerged();
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
+          )
+        );
+      }
+    }
+  }
+
+  return () => {
+    unsubs.forEach((u) => u());
+  };
+}
+
+export async function fsLookupPreApprovedByPassCode(code: string): Promise<VisitorRecord | null> {
+  const cleanCode = code.trim();
+  if (!cleanCode) return null;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'visitors'), where('status', '==', 'PRE_APPROVED'))
+    );
+    const matches = snap.docs
+      .filter((d) => String(d.data().passCode || '').trim() === cleanCode)
+      .map((d) => {
         const data = d.data();
         return {
           id: d.id,
           visitorName: String(data.visitorName || ''),
           visitorPhone: String(data.visitorPhone || ''),
           visitorType: String(data.visitorType || 'Personal Guest'),
-          zone: (data.zone === 'RESIDENTIAL' ? 'RESIDENTIAL' : 'OFFICE') as 'OFFICE' | 'RESIDENTIAL',
+          zone: (data.zone === 'RESIDENTIAL' ? 'RESIDENTIAL' : 'OFFICE') as AccessZone,
           destination: String(data.destination || ''),
           hostPhone: data.hostPhone ? String(data.hostPhone) : '',
           hostUid: data.hostUid ? String(data.hostUid) : '',
@@ -744,74 +869,17 @@ export function subscribeFirestoreCampusState(
             ? { entrySource: data.entrySource as 'WALK_IN' | 'PRE_APPROVED' }
             : {}),
           passCode: String(data.passCode || ''),
-          status: (data.status || 'PENDING') as VisitorStatus,
+          status: (data.status || 'PRE_APPROVED') as VisitorStatus,
           createdAt: toMillis(data.createdAt),
           updatedAt: data.updatedAt ? toMillis(data.updatedAt) : toMillis(data.createdAt),
           timeLabel: String(data.timeLabel || ''),
-        };
-      });
-
-    let hosted: VisitorRecord[] = [];
-    let created: VisitorRecord[] = [];
-    let unitHosted: VisitorRecord[] = [];
-    let emailHosted: VisitorRecord[] = [];
-    const emitMerged = () => {
-      const merged = new Map<string, VisitorRecord>();
-      for (const v of [...hosted, ...created, ...unitHosted, ...emailHosted]) merged.set(v.id, v);
-      onState({
-        visitors: Array.from(merged.values()).sort(
-          (a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt)
-        ),
-      });
-    };
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'visitors'), where('hostUid', '==', user.uid)),
-        (snap) => {
-          hosted = mapVisitorDocs(snap.docs);
-          emitMerged();
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
-      )
-    );
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'visitors'), where('createdByUid', '==', user.uid)),
-        (snap) => {
-          created = mapVisitorDocs(snap.docs);
-          emitMerged();
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
-      )
-    );
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'visitors'), where('hostUids', 'array-contains', user.uid)),
-        (snap) => {
-          unitHosted = mapVisitorDocs(snap.docs);
-          emitMerged();
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
-      )
-    );
-    if (userEmail) {
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'visitors'), where('hostEmails', 'array-contains', userEmail)),
-          (snap) => {
-            emailHosted = mapVisitorDocs(snap.docs);
-            emitMerged();
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
-        )
-      );
-    }
+        } satisfies VisitorRecord;
+      })
+      .sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+    return matches[0] || null;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'visitors');
   }
-
-  return () => {
-    unsubs.forEach((u) => u());
-  };
 }
 
 export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promise<VisitorRecord> {
@@ -1100,6 +1168,39 @@ export async function fsDeleteDirectoryEntry(id: string): Promise<void> {
     if (data && data.zone === 'ADMIN' && data.email) {
       batch.delete(doc(db, 'approvedAdmins', makeEmailKey(String(data.email))));
     }
+    if (data && data.zone === 'GUARD') {
+      const guardUid = String(data.uid || '').trim();
+      const guardEmail = String(data.email || '').trim().toLowerCase();
+      let hasOtherGuard = false;
+      if (guardUid || guardEmail) {
+        const otherSnap = await getDocs(
+          query(collection(db, 'directory'), where('zone', '==', 'GUARD'))
+        ).catch(() => null);
+        if (otherSnap) {
+          hasOtherGuard = otherSnap.docs.some((d) => {
+            if (d.id === id) return false;
+            const od = d.data();
+            const oUid = String(od.uid || '').trim();
+            const oEmail = String(od.email || '').trim().toLowerCase();
+            return (guardUid && oUid === guardUid) || (guardEmail && oEmail === guardEmail);
+          });
+        }
+      }
+      if (!hasOtherGuard) {
+        if (guardUid) {
+          batch.delete(doc(db, 'guards', guardUid));
+        } else if (guardEmail) {
+          const guardDocsSnap = await getDocs(
+            query(collection(db, 'guards'), where('email', '==', guardEmail))
+          ).catch(() => null);
+          if (guardDocsSnap) {
+            for (const gd of guardDocsSnap.docs) {
+              batch.delete(gd.ref);
+            }
+          }
+        }
+      }
+    }
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `directory/${id}`);
@@ -1116,6 +1217,10 @@ export async function fsDeleteDirectoryByUser(opts: {
   try {
     const snap = await getDocs(collection(db, 'directory'));
     const batch = writeBatch(db);
+    const deletedIds = new Set<string>();
+    const deletedGuardUids = new Set<string>();
+    const deletedGuardEmails = new Set<string>();
+
     for (const d of snap.docs) {
       const data = d.data();
       if (data.zone === 'SUPERADMIN' || data.zone === 'ADMIN') continue;
@@ -1126,9 +1231,43 @@ export async function fsDeleteDirectoryByUser(opts: {
         (!cleanEmail && cleanPhone && docPhone === cleanPhone) ||
         (opts.id && d.id === opts.id);
       if (!matched) continue;
+      deletedIds.add(d.id);
+      if (data.zone === 'GUARD') {
+        const gUid = String(data.uid || '').trim();
+        if (gUid) deletedGuardUids.add(gUid);
+        if (docEmail) deletedGuardEmails.add(docEmail);
+      }
       batch.delete(d.ref);
       batch.delete(doc(db, 'destinations', `dest_${d.id}`));
     }
+
+    const remainingGuards = snap.docs.filter(
+      (d) => !deletedIds.has(d.id) && d.data().zone === 'GUARD'
+    );
+    for (const gUid of deletedGuardUids) {
+      const stillGuard = remainingGuards.some((d) => String(d.data().uid || '').trim() === gUid);
+      if (!stillGuard) {
+        batch.delete(doc(db, 'guards', gUid));
+      }
+    }
+    for (const gEmail of deletedGuardEmails) {
+      const stillGuard = remainingGuards.some(
+        (d) => String(d.data().email || '').trim().toLowerCase() === gEmail
+      );
+      if (!stillGuard) {
+        const guardDocsSnap = await getDocs(
+          query(collection(db, 'guards'), where('email', '==', gEmail))
+        ).catch(() => null);
+        if (guardDocsSnap) {
+          for (const gd of guardDocsSnap.docs) {
+            if (!deletedGuardUids.has(gd.id)) {
+              batch.delete(gd.ref);
+            }
+          }
+        }
+      }
+    }
+
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, 'directory');

@@ -65,6 +65,7 @@ export interface UserSession {
   role: RoleType;
   availableRoles?: RoleType[];
   allowedUnits: string[];
+  guardJoinedAtMs?: number;
   loggedInAt?: number;
   expiresAt?: number;
 }

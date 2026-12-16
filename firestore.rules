@@ -55,6 +55,10 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/guards/$(request.auth.uid));
     }
 
+    function guardJoinedAt() {
+      return get(/databases/$(database)/documents/guards/$(request.auth.uid)).data.createdAt;
+    }
+
     // Entity Validation Blueprints
     function isValidApprovedAdmin(data) {
       return data.keys().hasAll(['email', 'name', 'createdAt']) &&
@@ -265,12 +269,35 @@ service cloud.firestore {
             get(/databases/$(database)/documents/directory/$(incoming().claimProof)).data.email == request.auth.token.email.lower()
           )
         );
-      allow update: if isAdmin() &&
-        isValidId(guardUid) &&
+      allow update: if isValidId(guardUid) &&
         isValidGuardRole(incoming()) &&
-        incoming().uid == existing().uid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'gateUnit']);
+        incoming().uid == existing().uid && (
+          (
+            isAdmin() &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'gateUnit'])
+          ) ||
+          (
+            isOwner(guardUid) &&
+            'claimProof' in incoming() &&
+            incoming().claimProof is string &&
+            isValidId(incoming().claimProof) &&
+            (
+              !('claimProof' in existing()) ||
+              (
+                incoming().claimProof != existing().claimProof &&
+                !exists(/databases/$(database)/documents/directory/$(existing().claimProof))
+              )
+            ) &&
+            incoming().createdAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['email', 'name', 'gateUnit', 'claimProof', 'createdAt']) &&
+            exists(/databases/$(database)/documents/directory/$(incoming().claimProof)) &&
+            get(/databases/$(database)/documents/directory/$(incoming().claimProof)).data.zone == 'GUARD' &&
+            request.auth.token.email is string &&
+            get(/databases/$(database)/documents/directory/$(incoming().claimProof)).data.email == request.auth.token.email.lower() &&
+            get(/databases/$(database)/documents/directory/$(incoming().claimProof)).data.createdAt > existing().createdAt
+          )
+        );
       allow delete: if isAdmin() && isValidId(guardUid);
     }
 
@@ -450,7 +477,13 @@ service cloud.firestore {
     match /visitors/{visitorId} {
       allow get: if isValidId(visitorId) && (
         isAdmin() ||
-        isGuard() ||
+        (
+          isGuard() &&
+          (
+            existing().status == 'PRE_APPROVED' ||
+            existing().updatedAt >= guardJoinedAt()
+          )
+        ) ||
         (isVerifiedUser() && (
           existing().hostUid == request.auth.uid ||
           existing().createdByUid == request.auth.uid ||
@@ -459,7 +492,13 @@ service cloud.firestore {
         ))
       );
       allow list: if isAdmin() ||
-        isGuard() ||
+        (
+          isGuard() &&
+          (
+            resource.data.status == 'PRE_APPROVED' ||
+            resource.data.updatedAt >= guardJoinedAt()
+          )
+        ) ||
         (isVerifiedUser() && (
           resource.data.hostUid == request.auth.uid ||
           resource.data.createdByUid == request.auth.uid ||
@@ -486,6 +525,10 @@ service cloud.firestore {
           (
             isGuard() &&
             existing().status in ['PENDING', 'PRE_APPROVED', 'APPROVED'] &&
+            (
+              existing().status == 'PRE_APPROVED' ||
+              existing().updatedAt >= guardJoinedAt()
+            ) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           ) ||
           (

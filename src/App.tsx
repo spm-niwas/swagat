@@ -55,6 +55,7 @@ import {
   fsDeleteDirectoryEntry,
   fsDeleteHousingUnit,
   fsDeleteVisitors,
+  fsLookupPreApprovedByPassCode,
   fsUpdateCampusSettings,
   fsUpdateDirectoryEntry,
   fsUpdateVisitorStatus,
@@ -177,6 +178,7 @@ export default function App() {
   const [activePassVisitor, setActivePassVisitor] = useState<VisitorRecord | null>(null);
   const fsUnsubRef = useRef<(() => void) | null>(null);
   const syncedOwnDestIdsRef = useRef<Set<string>>(new Set());
+  const promotedGuardRoleRef = useRef<string | null>(null);
   const [confirmConfig, setConfirmConfig] = useState<ConfirmDialogConfig | null>(null);
   const [sharePayload, setSharePayload] = useState<{
     name: string;
@@ -265,6 +267,7 @@ export default function App() {
             role: resolved.role,
             availableRoles: resolved.availableRoles,
             allowedUnits: resolved.allowedUnits,
+            guardJoinedAtMs: resolved.guardJoinedAt ? resolved.guardJoinedAt.toMillis() : undefined,
             loggedInAt: Date.now(),
           };
           setSession(cloudSession);
@@ -341,7 +344,44 @@ export default function App() {
 
   useEffect(() => {
     syncedOwnDestIdsRef.current.clear();
+    promotedGuardRoleRef.current = null;
   }, [firebaseUser?.uid]);
+
+  // If an already signed-in user is granted GUARD access live, claim /guards/{uid} and re-subscribe
+  useEffect(() => {
+    if (
+      !firebaseUser ||
+      !session ||
+      !session.availableRoles?.includes('guard') ||
+      session.availableRoles?.includes('admin') ||
+      session.availableRoles?.includes('superadmin') ||
+      typeof session.guardJoinedAtMs === 'number' ||
+      promotedGuardRoleRef.current === firebaseUser.uid
+    ) {
+      return;
+    }
+    promotedGuardRoleRef.current = firebaseUser.uid;
+    let active = true;
+    ensureAndResolveFirebaseUser(firebaseUser)
+      .then((resolved) => {
+        if (!active || !resolved.isGuard) return;
+        if (fsUnsubRef.current) {
+          fsUnsubRef.current();
+          fsUnsubRef.current = null;
+        }
+        fsUnsubRef.current = subscribeFirestoreCampusState(firebaseUser, resolved, (partial) => {
+          if (active) applyServerState(partial);
+        });
+        const joinedMs = resolved.guardJoinedAt ? resolved.guardJoinedAt.toMillis() : undefined;
+        if (typeof joinedMs === 'number') {
+          setSession((prev) => (prev ? { ...prev, guardJoinedAtMs: joinedMs } : prev));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser, session, applyServerState]);
 
   // Ensure any newly synced directory entries & destinations for the signed-in user get their UID bound
   useEffect(() => {
@@ -1118,9 +1158,24 @@ export default function App() {
                   <GuardView
                     visitors={visitors}
                     directory={directory}
+                    guardJoinedAtMs={
+                      session.role === 'admin' || session.role === 'superadmin'
+                        ? undefined
+                        : session.guardJoinedAtMs
+                    }
                     backgroundPushState={backgroundPushState}
                     onEnableBackgroundPush={handleEnableBackgroundPush}
                     onEnforceGeofence={enforceGuardGeofence}
+                    onLookupPreApprovedPass={async (code) => {
+                      if (isCloudMode) {
+                        return fsLookupPreApprovedByPassCode(code);
+                      }
+                      return (
+                        visitors.find(
+                          (v) => v.passCode === code && v.status === 'PRE_APPROVED'
+                        ) || null
+                      );
+                    }}
                     onCreateVisitor={saveCreateVisitor}
                     onUpdateVisitorStatus={async (id, st) => {
                       await saveUpdateVisitorStatus(id, st);
