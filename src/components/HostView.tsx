@@ -37,6 +37,7 @@ import {
   extractUnitName,
   formatDirectoryLabel,
   formatTime,
+  formatTimeLabel,
   formatTitleCaseValue,
   isPrimaryHostOfFlat,
   isSameDirectoryUser,
@@ -510,7 +511,7 @@ export const HostView: React.FC<HostViewProps> = ({
         hostName: session?.name,
         zone: v.zone,
         otp: v.passCode || '0000',
-        timeLabel: v.timeLabel,
+        timeLabel: formatTimeLabel(v.timeLabel, v.createdAt),
         vehicleNumber: v.vehicleNumber,
         logoDataUrl,
       });
@@ -688,7 +689,9 @@ export const HostView: React.FC<HostViewProps> = ({
                         )}
                         <span>{v.destination}</span>
                         <span>·</span>
-                        <span className="font-mono-tabular">{v.timeLabel}</span>
+                        <span className="font-mono-tabular">
+                          {formatTimeLabel(v.timeLabel, v.createdAt)}
+                        </span>
                       </p>
                       {v.idProof && (
                         <p className="text-blue-700 dark:text-blue-400 font-mono-tabular mt-0.5">
@@ -1156,7 +1159,7 @@ export const HostView: React.FC<HostViewProps> = ({
                     )}
                   </div>
                   <span className="text-sm font-bold font-mono-tabular text-slate-600 dark:text-slate-400 shrink-0">
-                    {v.timeLabel}
+                    {formatTimeLabel(v.timeLabel, v.createdAt)}
                   </span>
                 </div>
 

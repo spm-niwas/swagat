@@ -284,6 +284,8 @@ service cloud.firestore {
             isValidId(incoming().claimProof) &&
             (
               !('claimProof' in existing()) ||
+              !(existing().claimProof is string) ||
+              !isValidId(existing().claimProof) ||
               (
                 incoming().claimProof != existing().claimProof &&
                 !exists(/databases/$(database)/documents/directory/$(existing().claimProof))

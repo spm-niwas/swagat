@@ -16,6 +16,7 @@ import type {
 } from '../types/swagat';
 import {
   displayIndianMobile,
+  formatTimeLabel,
   isValidIndianMobile,
   normalizeIndianMobile,
 } from '../utils/formatters';
@@ -122,7 +123,7 @@ export const PassModal: React.FC<{
               <strong className="text-slate-900 dark:text-slate-100">
                 {visitor.passCode}
               </strong>{' '}
-              · <span>{visitor.timeLabel}</span>
+              · <span>{formatTimeLabel(visitor.timeLabel, visitor.createdAt)}</span>
             </p>
           </div>
           <button

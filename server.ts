@@ -67,7 +67,11 @@ interface DatabaseSchema {
 }
 
 function formatTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return d
+    .toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
+    .replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
 }
 
 function normalizePhone(raw: string): string {

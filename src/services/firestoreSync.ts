@@ -35,6 +35,7 @@ import type {
 import {
   formatDirectoryLabel,
   formatTime,
+  formatTimeLabel,
   normalizeIndianMobile,
   SUPERADMIN_EMAIL,
 } from '../utils/formatters';
@@ -229,12 +230,16 @@ export async function ensureAndResolveFirebaseUser(user: User): Promise<Resolved
       }
     } else {
       const guardData = guardSnap.data();
+      const existingEmail = String(guardData?.email || '').trim().toLowerCase();
       const existingClaimProof = String(guardData?.claimProof || '');
       const hasActiveClaimProof =
         Boolean(existingClaimProof) && guardEntries.some((e) => e.id === existingClaimProof);
       const existingCreatedMs = toMillis(guardData?.createdAt);
       const firstGuardCreatedMs = toMillis(firstGuard.data.createdAt);
-      if (!hasActiveClaimProof && firstGuardCreatedMs > existingCreatedMs) {
+      if (
+        !hasActiveClaimProof &&
+        (firstGuardCreatedMs > existingCreatedMs || (email && existingEmail !== email))
+      ) {
         try {
           await updateDoc(guardRef, {
             email: (email || `${user.uid}@spmniwas.local`).slice(0, 120),
@@ -250,9 +255,7 @@ export async function ensureAndResolveFirebaseUser(user: User): Promise<Resolved
       }
     }
     const rawCreatedAt = guardSnap?.data()?.createdAt;
-    if (rawCreatedAt instanceof Timestamp) {
-      guardJoinedAt = rawCreatedAt;
-    }
+    guardJoinedAt = rawCreatedAt instanceof Timestamp ? rawCreatedAt : Timestamp.now();
   }
 
   const availableRoles: RoleType[] = [];
@@ -719,6 +722,7 @@ export function subscribeFirestoreCampusState(
   const mapVisitorDocs = (docs: Array<{ id: string; data: () => Record<string, unknown> }>) =>
     docs.map((d) => {
       const data = d.data();
+      const createdAtMs = toMillis(data.createdAt);
       return {
         id: d.id,
         visitorName: String(data.visitorName || ''),
@@ -738,9 +742,9 @@ export function subscribeFirestoreCampusState(
           : {}),
         passCode: String(data.passCode || ''),
         status: (data.status || 'PENDING') as VisitorStatus,
-        createdAt: toMillis(data.createdAt),
-        updatedAt: data.updatedAt ? toMillis(data.updatedAt) : toMillis(data.createdAt),
-        timeLabel: String(data.timeLabel || ''),
+        createdAt: createdAtMs,
+        updatedAt: data.updatedAt ? toMillis(data.updatedAt) : createdAtMs,
+        timeLabel: formatTimeLabel(String(data.timeLabel || ''), createdAtMs),
       };
     });
 
@@ -872,7 +876,7 @@ export async function fsLookupPreApprovedByPassCode(code: string): Promise<Visit
           status: (data.status || 'PRE_APPROVED') as VisitorStatus,
           createdAt: toMillis(data.createdAt),
           updatedAt: data.updatedAt ? toMillis(data.updatedAt) : toMillis(data.createdAt),
-          timeLabel: String(data.timeLabel || ''),
+          timeLabel: formatTimeLabel(String(data.timeLabel || ''), toMillis(data.createdAt)),
         } satisfies VisitorRecord;
       })
       .sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
@@ -916,7 +920,7 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
     ...(cleanEntrySource ? { entrySource: cleanEntrySource } : {}),
     passCode: String(record.passCode || Math.floor(1000 + Math.random() * 9000)).slice(0, 8),
     status: record.status || 'PENDING',
-    timeLabel: String(record.timeLabel || formatTime(now)).slice(0, 30),
+    timeLabel: formatTimeLabel(record.timeLabel, now).slice(0, 30),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -1117,6 +1121,66 @@ export async function fsUpdateDirectoryEntry(
       }
       await batch.commit();
       return;
+    }
+
+    if (existingData && existingData.zone === 'GUARD' && patch.email !== undefined) {
+      const oldEmail = String(existingData.email || '').trim().toLowerCase();
+      const nextEmail = String(patch.email).trim().toLowerCase().slice(0, 120);
+      if (oldEmail !== nextEmail) {
+        const oldUid = String(existingData.uid || '').trim();
+        const otherGuardsSnap = await getDocs(
+          query(collection(db, 'directory'), where('zone', '==', 'GUARD'))
+        ).catch(() => null);
+        const otherDocs = otherGuardsSnap ? otherGuardsSnap.docs.filter((d) => d.id !== id) : [];
+
+        const batch = writeBatch(db);
+        batch.delete(dirRef);
+        if (oldUid) {
+          const stillHasOldUid = otherDocs.some((d) => String(d.data().uid || '').trim() === oldUid);
+          if (!stillHasOldUid) {
+            batch.delete(doc(db, 'guards', oldUid));
+          }
+        } else if (oldEmail) {
+          const stillHasOldEmail = otherDocs.some(
+            (d) => String(d.data().email || '').trim().toLowerCase() === oldEmail
+          );
+          if (!stillHasOldEmail) {
+            const oldGuardDocs = await getDocs(
+              query(collection(db, 'guards'), where('email', '==', oldEmail))
+            ).catch(() => null);
+            if (oldGuardDocs) {
+              for (const gd of oldGuardDocs.docs) {
+                batch.delete(gd.ref);
+              }
+            }
+          }
+        }
+        if (nextEmail) {
+          const nextName = String(patch.name ?? existingData.name ?? 'Security Guard')
+            .trim()
+            .slice(0, 100);
+          const nextUnit = String(patch.unit ?? existingData.unit ?? 'Main Gate')
+            .trim()
+            .slice(0, 100);
+          const nextPhone =
+            patch.phone !== undefined
+              ? (normalizeIndianMobile(patch.phone) || patch.phone).slice(0, 120)
+              : String(existingData.phone || '').slice(0, 120);
+          batch.set(doc(db, 'directory', makeRecordId('dir')), {
+            zone: 'GUARD',
+            unit: nextUnit,
+            name: nextName,
+            email: nextEmail,
+            phone: nextPhone,
+            isFamilyMember: false,
+            isPrimaryHost: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+        return;
+      }
     }
 
     await updateDoc(dirRef, safePatch);

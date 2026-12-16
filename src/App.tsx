@@ -232,9 +232,14 @@ export default function App() {
       if (!active) return;
       cleanupSubs();
       setFirebaseUser(user);
+      setVisitors([]);
+      setDirectory([]);
+      setHousingUnits([]);
+      knownPendingIdsRef.current = null;
 
       if (user) {
         setAuthError(null);
+        setLoading(true);
         try {
           const resolved = await ensureAndResolveFirebaseUser(user);
           if (!active) return;
@@ -272,6 +277,7 @@ export default function App() {
           };
           setSession(cloudSession);
           setCurrentRole(resolved.role);
+          setLoading(false);
         } catch (err) {
           if (active) {
             setLoading(false);
@@ -608,6 +614,9 @@ export default function App() {
   const handleSwitchGoogleAccount = async () => {
     setDevPreviewOverride(false);
     setAuthError(null);
+    setVisitors([]);
+    setDirectory([]);
+    setHousingUnits([]);
     stopDoorbellLoop();
     knownPendingIdsRef.current = null;
     setGoogleLoading(true);
@@ -732,6 +741,9 @@ export default function App() {
   const handleLogout = async () => {
     setDevPreviewOverride(false);
     setSession(null);
+    setVisitors([]);
+    setDirectory([]);
+    setHousingUnits([]);
     setAuthError(null);
     stopDoorbellLoop();
     knownPendingIdsRef.current = null;
@@ -1161,7 +1173,7 @@ export default function App() {
                     guardJoinedAtMs={
                       session.role === 'admin' || session.role === 'superadmin'
                         ? undefined
-                        : session.guardJoinedAtMs
+                        : (session.guardJoinedAtMs ?? session.loggedInAt ?? Date.now())
                     }
                     backgroundPushState={backgroundPushState}
                     onEnableBackgroundPush={handleEnableBackgroundPush}

@@ -152,7 +152,37 @@ export function formatTitleCaseValue(val: string): string {
 }
 
 export function formatTime(ts: number): string {
-  return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  return d
+    .toLocaleTimeString('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    })
+    .replace(/\b(am|pm)\b/i, (m) => m.toUpperCase());
+}
+
+export function formatTimeLabel(rawLabel?: string, fallbackTs?: number): string {
+  const trimmed = String(rawLabel || '').trim();
+  const match12 = trimmed.match(/^(\d{1,2}):([0-5]\d)(?::[0-5]\d)?\s*([ap])\.?m\.?$/i);
+  if (match12) {
+    const hourNum = Number(match12[1]);
+    if (hourNum >= 1 && hourNum <= 12) {
+      return `${String(hourNum).padStart(2, '0')}:${match12[2]} ${match12[3].toUpperCase()}M`;
+    }
+  }
+  const match24 = trimmed.match(/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/);
+  if (match24) {
+    const hour24 = Number(match24[1]);
+    const period = hour24 >= 12 ? 'PM' : 'AM';
+    const hour12 = hour24 % 12 || 12;
+    return `${String(hour12).padStart(2, '0')}:${match24[2]} ${period}`;
+  }
+  if (typeof fallbackTs === 'number' && Number.isFinite(fallbackTs) && fallbackTs > 0) {
+    return formatTime(fallbackTs);
+  }
+  return trimmed;
 }
 
 export function formatDateTime(ts: number): string {
@@ -163,10 +193,7 @@ export function formatDateTime(ts: number): string {
     month: 'short',
     year: 'numeric',
   });
-  const timePart = d.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const timePart = formatTime(ts);
   return `${datePart} · ${timePart}`;
 }
 

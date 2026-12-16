@@ -18,6 +18,7 @@ import {
   displayIndianMobile,
   formatDirectoryLabel,
   formatTime,
+  formatTimeLabel,
   formatTitleCaseValue,
   getZoneDirectoryLabels,
   isSameUnit,
@@ -373,7 +374,15 @@ export const GuardView: React.FC<GuardViewProps> = ({
                           {isOffice ? 'Office' : 'Residential'}
                         </span>
                         <span> · </span>
-                        <span className="font-mono-tabular">{v.timeLabel}</span>
+                        <span className="font-mono-tabular">
+                          {formatTimeLabel(v.timeLabel, v.createdAt)}
+                        </span>
+                        {v.updatedAt && v.createdAt && v.updatedAt - v.createdAt >= 60000 && (
+                          <span className="font-mono-tabular">
+                            {' '}
+                            · Updated {formatTime(v.updatedAt)}
+                          </span>
+                        )}
                       </p>
                       <h4 className="font-bold text-slate-900 dark:text-slate-100 text-lg mt-0.5">
                         {v.visitorName}{' '}
@@ -595,7 +604,9 @@ export const GuardView: React.FC<GuardViewProps> = ({
                         <span>{isOffice ? 'Office' : 'Residence'}</span>
                       </span>
                       <span>·</span>
-                      <span className="font-mono-tabular">{v.timeLabel}</span>
+                      <span className="font-mono-tabular">
+                        {formatTimeLabel(v.timeLabel, v.createdAt)}
+                      </span>
                       {isApproved && (
                         <>
                           <span>·</span>

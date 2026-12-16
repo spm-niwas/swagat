@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import type { AccessZone } from '../types/swagat';
+import { formatTimeLabel } from './formatters';
 
 export interface QrPassCardInput {
   guestName: string;
@@ -223,7 +224,7 @@ export async function generateMobileQrPassCard(
   // Category & Vehicle
   ctx.fillStyle = '#475569';
   ctx.font = '600 20px "Plus Jakarta Sans", system-ui, sans-serif';
-  const subMeta = `${input.guestType}${input.vehicleNumber ? ` · ${input.vehicleNumber}` : ''} · ${input.timeLabel}`;
+  const subMeta = `${input.guestType}${input.vehicleNumber ? ` · ${input.vehicleNumber}` : ''} · ${formatTimeLabel(input.timeLabel)}`;
   ctx.fillText(subMeta, leftCol, 856);
 
   // Divider
