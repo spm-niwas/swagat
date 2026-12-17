@@ -1,5 +1,6 @@
 import type {
   AppStatePayload,
+  BrandingConfig,
   DirectoryEntry,
   GeofenceConfig,
   VisitorRecord,
@@ -65,10 +66,14 @@ export function createVisitor(record: Omit<VisitorRecord, 'id'>): Promise<Visito
   });
 }
 
-export function updateVisitorStatusApi(id: string, status: VisitorStatus): Promise<VisitorRecord> {
+export function updateVisitorStatusApi(
+  id: string,
+  status: VisitorStatus,
+  passCode?: string
+): Promise<VisitorRecord> {
   return requestJson<VisitorRecord>(`/api/visitors/${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ status }),
+    body: JSON.stringify({ status, ...(passCode ? { passCode } : {}) }),
   });
 }
 
@@ -138,10 +143,12 @@ export function deleteHousingUnitApi(
   );
 }
 
-export function updateBrandingLogoApi(logoDataUrl: string): Promise<{ logoDataUrl: string }> {
-  return requestJson<{ logoDataUrl: string }>('/api/settings/branding', {
+export function updateBrandingApi(
+  patch: Partial<BrandingConfig>
+): Promise<BrandingConfig> {
+  return requestJson<BrandingConfig>('/api/settings/branding', {
     method: 'PUT',
-    body: JSON.stringify({ logoDataUrl }),
+    body: JSON.stringify(patch),
   });
 }
 
@@ -163,6 +170,7 @@ export function draftAiInviteApi(payload: {
   destination: string;
   otp: string;
   note: string;
+  appName?: string;
 }): Promise<{ text: string }> {
   return requestJson<{ text: string }>('/api/gemini/invite', {
     method: 'POST',

@@ -57,6 +57,7 @@ import {
   shareQrPassImage,
   type GeneratedQrPassCard,
 } from '../utils/qrPassCard';
+import { normalizeAppName } from '../utils/branding';
 import { QrPassShareModal } from './Modals';
 import { MobileInput } from './MobileInput';
 import type { BackgroundPushState } from '../services/pushNotifications';
@@ -65,13 +66,14 @@ interface HostViewProps {
   session: UserSession | null;
   visitors: VisitorRecord[];
   directory: DirectoryEntry[];
+  appName?: string;
   logoDataUrl?: string;
   hostAlertsEnabled: boolean;
   backgroundPushState: BackgroundPushState;
   onEnableHostAlerts: () => Promise<{ ok: boolean; message: string } | void>;
   onTestHostAlerts?: () => Promise<{ ok: boolean; message: string } | void>;
   onRefreshVisitors: () => Promise<void>;
-  onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<void>;
+  onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<VisitorRecord | void>;
   onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
   onAddFamilyMember: (entry: Omit<DirectoryEntry, 'id' | 'unit'>, units: string[]) => Promise<void>;
   onDeleteDirectoryEntry: (idOrIds: string | string[]) => Promise<void>;
@@ -84,6 +86,7 @@ export const HostView: React.FC<HostViewProps> = ({
   session,
   visitors,
   directory,
+  appName = 'Swagat',
   logoDataUrl,
   hostAlertsEnabled,
   backgroundPushState,
@@ -98,6 +101,7 @@ export const HostView: React.FC<HostViewProps> = ({
   onRequestConfirm,
   onShowToast,
 }) => {
+  const cleanAppName = normalizeAppName(appName);
   const [subView, setSubView] = useState<'main' | 'history' | 'family'>('main');
   const [pushFeedback, setPushFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [wakeLockWanted, setWakeLockWanted] = useState(
@@ -412,7 +416,7 @@ export const HostView: React.FC<HostViewProps> = ({
       ])
     );
 
-    await onCreateVisitor({
+    const createdVisitor = await onCreateVisitor({
       visitorName: name,
       visitorPhone: cleanPhone ? displayIndianMobile(cleanPhone) : 'Pre-Approved',
       visitorType: guestType,
@@ -430,10 +434,15 @@ export const HostView: React.FC<HostViewProps> = ({
       timeLabel,
     });
 
-    const targetPhone = isValidIndianMobile(cleanPhone) ? cleanPhone : '';
-    const defaultInvite = `Namaste ${name}! Your gate pass for ${destination} at SPM NIWAS is ready. Show OTP *${otp}* or the attached QR Pass at the Main Gate for instant entry.`;
+    const confirmedOtp =
+      createdVisitor && /^\d{4}$/.test(String(createdVisitor.passCode || '').trim())
+        ? String(createdVisitor.passCode).trim()
+        : otp;
 
-    setGeneratedOtp(otp);
+    const targetPhone = isValidIndianMobile(cleanPhone) ? cleanPhone : '';
+    const defaultInvite = `Namaste ${name}! Your ${cleanAppName} gate pass for ${destination} at SPM NIWAS is ready. Show OTP *${confirmedOtp}* or the attached QR Pass at the Main Gate for instant entry.`;
+
+    setGeneratedOtp(confirmedOtp);
     setLastGuestName(name);
     setLastGuestPhone(targetPhone);
     setInviteText(defaultInvite);
@@ -448,23 +457,24 @@ export const HostView: React.FC<HostViewProps> = ({
         destination,
         hostName: session?.name,
         zone,
-        otp,
+        otp: confirmedOtp,
         timeLabel,
         note: guestNote.trim(),
         logoDataUrl,
+        appName: cleanAppName,
       });
       setQrPassCard(card);
-      const shareResult = await shareQrPassImage(card, defaultInvite);
+      const shareResult = await shareQrPassImage(card, defaultInvite, cleanAppName);
       if (shareResult === 'shared') {
-        onShowToast(`Pass ${otp} generated — QR photo ready in WhatsApp!`);
+        onShowToast(`Pass ${confirmedOtp} generated — QR photo ready in WhatsApp!`);
       } else if (shareResult === 'cancelled') {
-        onShowToast(`Pass ${otp} generated for ${name}.`);
+        onShowToast(`Pass ${confirmedOtp} generated for ${name}.`);
       } else {
         openWhatsAppChatLink(targetPhone, defaultInvite);
         onShowToast(
           shareResult === 'copied_and_downloaded'
-            ? `Pass ${otp} ready — QR photo copied & downloaded. Paste/attach in WhatsApp!`
-            : `Pass ${otp} ready — QR photo downloaded. Attach it in WhatsApp!`
+            ? `Pass ${confirmedOtp} ready — QR photo copied & downloaded. Paste/attach in WhatsApp!`
+            : `Pass ${confirmedOtp} ready — QR photo downloaded. Attach it in WhatsApp!`
         );
       }
     } catch {
@@ -478,7 +488,7 @@ export const HostView: React.FC<HostViewProps> = ({
     if (!qrPassCard) return;
     setSharingQr(true);
     try {
-      const result = await shareQrPassImage(qrPassCard, inviteText.trim());
+      const result = await shareQrPassImage(qrPassCard, inviteText.trim(), cleanAppName);
       if (result === 'shared') {
         onShowToast('QR Pass image shared!');
       } else if (result === 'copied_and_downloaded') {
@@ -514,6 +524,7 @@ export const HostView: React.FC<HostViewProps> = ({
         timeLabel: formatTimeLabel(v.timeLabel, v.createdAt),
         vehicleNumber: v.vehicleNumber,
         logoDataUrl,
+        appName: cleanAppName,
       });
       const cleanHistPhone = normalizeIndianMobile(v.visitorPhone);
       setPassModalPayload({
@@ -538,6 +549,7 @@ export const HostView: React.FC<HostViewProps> = ({
         destination,
         otp: generatedOtp || '0000',
         note: guestNote.trim(),
+        appName: cleanAppName,
       });
       if (res.text) {
         setInviteText(res.text);
@@ -663,8 +675,8 @@ export const HostView: React.FC<HostViewProps> = ({
               const cleanHistPhone = normalizeIndianMobile(v.visitorPhone);
               const histMsg =
                 v.status === 'PRE_APPROVED'
-                  ? `Namaste ${v.visitorName}! Your gate pass for ${v.destination} at SPM NIWAS is ready. Show OTP *${v.passCode}* at the Main Gate for instant entry.`
-                  : `Namaste ${v.visitorName}! Welcome to ${v.destination} at SPM NIWAS. Your gate entry has been approved.`;
+                  ? `Namaste ${v.visitorName}! Your ${cleanAppName} gate pass for ${v.destination} at SPM NIWAS is ready. Show OTP *${v.passCode}* at the Main Gate for instant entry.`
+                  : `Namaste ${v.visitorName}! Welcome to ${v.destination} at SPM NIWAS. Your ${cleanAppName} gate entry has been approved.`;
               const histWaUrl = isValidIndianMobile(cleanHistPhone)
                 ? `https://wa.me/91${cleanHistPhone}?text=${encodeURIComponent(histMsg)}`
                 : `https://wa.me/?text=${encodeURIComponent(histMsg)}`;
@@ -735,6 +747,7 @@ export const HostView: React.FC<HostViewProps> = ({
 
         <QrPassShareModal
           payload={passModalPayload}
+          appName={cleanAppName}
           onClose={() => setPassModalPayload(null)}
           onShowToast={onShowToast}
         />
@@ -1505,6 +1518,7 @@ export const HostView: React.FC<HostViewProps> = ({
 
       <QrPassShareModal
         payload={passModalPayload}
+        appName={cleanAppName}
         onClose={() => setPassModalPayload(null)}
         onShowToast={onShowToast}
       />

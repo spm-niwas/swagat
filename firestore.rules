@@ -180,13 +180,52 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidVisitorSecret(data) {
+      return data.keys().hasAll(['visitorId', 'passCode', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly([
+          'visitorId', 'passCode', 'hostUid', 'hostUids', 'hostEmails', 'createdByUid', 'createdAt'
+        ]) &&
+        isValidId(data.visitorId) &&
+        data.passCode is string && data.passCode.size() >= 4 && data.passCode.size() <= 8 &&
+        (!('hostUid' in data) || (data.hostUid is string && data.hostUid.size() <= 128)) &&
+        (!('hostUids' in data) || (data.hostUids is list && data.hostUids.size() <= 20 && (data.hostUids.size() == 0 || (data.hostUids[0] is string && data.hostUids[0].size() <= 128)))) &&
+        (!('hostEmails' in data) || (data.hostEmails is list && data.hostEmails.size() <= 20 && (data.hostEmails.size() == 0 || (data.hostEmails[0] is string && data.hostEmails[0].size() <= 120)))) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPassCheck(data) {
+      return data.keys().hasAll(['visitorId', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['visitorId', 'createdByUid', 'createdAt']) &&
+        isValidId(data.visitorId) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidOtpLookup(data) {
+      return data.keys().hasAll(['visitorId', 'createdByUid', 'createdAt']) &&
+        data.keys().hasOnly(['visitorId', 'createdByUid', 'createdAt']) &&
+        isValidId(data.visitorId) &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp;
+    }
+
     function isValidCampusSettings(data) {
       return data.keys().hasAll(['enabled', 'radiusMeters', 'logoDataUrl', 'updatedAt']) &&
-        data.keys().hasOnly(['enabled', 'lat', 'lng', 'radiusMeters', 'logoDataUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['enabled', 'lat', 'lng', 'radiusMeters', 'appName', 'logoDataUrl', 'updatedAt']) &&
         data.enabled is bool &&
         (!('lat' in data) || data.lat == null || (data.lat is number && data.lat >= -90 && data.lat <= 90)) &&
         (!('lng' in data) || data.lng == null || (data.lng is number && data.lng >= -180 && data.lng <= 180)) &&
         data.radiusMeters is number && data.radiusMeters >= 10 && data.radiusMeters <= 5000 &&
+        (!('appName' in data) || (data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60)) &&
+        data.logoDataUrl is string && data.logoDataUrl.size() <= 500000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBrandingSettings(data) {
+      return data.keys().hasAll(['appName', 'logoDataUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['appName', 'logoDataUrl', 'updatedAt']) &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 60 &&
         data.logoDataUrl is string && data.logoDataUrl.size() <= 500000 &&
         data.updatedAt is timestamp;
     }
@@ -515,7 +554,10 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() ||
           isGuard() ||
-          incoming().status == 'PRE_APPROVED'
+          (
+            incoming().status == 'PRE_APPROVED' &&
+            incoming().passCode == '****'
+          )
         );
       allow update: if isVerifiedUser() &&
         isValidId(visitorId) &&
@@ -525,13 +567,30 @@ service cloud.firestore {
         incoming().updatedAt == request.time && (
           isAdmin() ||
           (
-            isGuard() &&
-            existing().status in ['PENDING', 'PRE_APPROVED', 'APPROVED'] &&
-            (
-              existing().status == 'PRE_APPROVED' ||
-              existing().updatedAt >= guardJoinedAt()
-            ) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            isGuard() && (
+              (
+                existing().status == 'PRE_APPROVED' &&
+                incoming().status == 'APPROVED' && (
+                  (
+                    existing().passCode == '****' &&
+                    incoming().passCode.matches('^[0-9]{4}$') &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'passCode', 'updatedAt']) &&
+                    exists(/databases/$(database)/documents/passChecks/$(visitorId + '_' + incoming().passCode))
+                  ) ||
+                  (
+                    existing().passCode != '****' &&
+                    incoming().passCode == existing().passCode &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'passCode', 'updatedAt'])
+                  )
+                )
+              ) ||
+              (
+                existing().status == 'APPROVED' &&
+                incoming().status == 'CHECKED_OUT' &&
+                existing().updatedAt >= guardJoinedAt() &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
           ) ||
           (
             (
@@ -548,21 +607,116 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(visitorId);
     }
 
+    // 7a. Pre-Approved Visitor Secrets (Host & Admin only — NEVER readable by Guards)
+    match /visitorSecrets/{visitorId} {
+      allow get: if isValidId(visitorId) && (
+        isAdmin() ||
+        (isVerifiedUser() && (
+          existing().hostUid == request.auth.uid ||
+          existing().createdByUid == request.auth.uid ||
+          ('hostUids' in existing() && request.auth.uid in existing().hostUids) ||
+          (request.auth.token.email is string && 'hostEmails' in existing() && request.auth.token.email.lower() in existing().hostEmails)
+        ))
+      );
+      allow list: if isAdmin() ||
+        (isVerifiedUser() && (
+          resource.data.hostUid == request.auth.uid ||
+          resource.data.createdByUid == request.auth.uid ||
+          ('hostUids' in resource.data && request.auth.uid in resource.data.hostUids) ||
+          (request.auth.token.email is string && 'hostEmails' in resource.data && request.auth.token.email.lower() in resource.data.hostEmails)
+        ));
+      allow create: if isVerifiedUser() &&
+        isValidId(visitorId) &&
+        isValidVisitorSecret(incoming()) &&
+        incoming().visitorId == visitorId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/visitors/$(visitorId)) &&
+        getAfter(/databases/$(database)/documents/visitors/$(visitorId)).data.createdByUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(visitorId);
+    }
+
+    // 7b. Pass Check Verification Index (Keyed by '{visitorId}_{pin}', NEVER listable by Guards)
+    match /passChecks/{checkId} {
+      allow get: if isValidId(checkId) && (
+        isAdmin() ||
+        isGuard() ||
+        (isVerifiedUser() && existing().createdByUid == request.auth.uid)
+      );
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(checkId) &&
+        isValidPassCheck(incoming()) &&
+        checkId.matches('^' + incoming().visitorId + '_[0-9]{4}$') &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/visitors/$(incoming().visitorId)) &&
+        getAfter(/databases/$(database)/documents/visitors/$(incoming().visitorId)).data.createdByUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(checkId);
+    }
+
+    // 7c. Fast-Track PIN Lookup Index (Keyed by 'pin_{pin}', NEVER listable by Guards)
+    match /otpLookups/{pinId} {
+      allow get: if isValidId(pinId) && (
+        isAdmin() ||
+        isGuard() ||
+        (isVerifiedUser() && existing().createdByUid == request.auth.uid)
+      );
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(pinId) &&
+        pinId.matches('^pin_[0-9]{4}$') &&
+        isValidOtpLookup(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/visitors/$(incoming().visitorId)) &&
+        getAfter(/databases/$(database)/documents/visitors/$(incoming().visitorId)).data.createdByUid == request.auth.uid;
+      allow update: if isVerifiedUser() &&
+        isValidId(pinId) &&
+        pinId.matches('^pin_[0-9]{4}$') &&
+        isValidOtpLookup(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/visitors/$(incoming().visitorId)) &&
+        getAfter(/databases/$(database)/documents/visitors/$(incoming().visitorId)).data.createdByUid == request.auth.uid && (
+          isAdmin() ||
+          existing().createdByUid == request.auth.uid ||
+          !exists(/databases/$(database)/documents/visitors/$(existing().visitorId)) ||
+          get(/databases/$(database)/documents/visitors/$(existing().visitorId)).data.status != 'PRE_APPROVED'
+        );
+      allow delete: if isAdmin() && isValidId(pinId);
+    }
+
     // 8. Campus Settings Collection
     match /settings/{settingId} {
-      allow get: if isVerifiedUser() && isValidId(settingId);
+      allow get: if isValidId(settingId) && (settingId == 'branding' || isVerifiedUser());
       allow list: if isAdmin();
       allow create: if isAdmin() &&
         isValidId(settingId) &&
-        isValidCampusSettings(incoming()) &&
+        (
+          (settingId == 'branding' && isValidBrandingSettings(incoming())) ||
+          (settingId != 'branding' && isValidCampusSettings(incoming()))
+        ) &&
         incoming().updatedAt == request.time;
       allow update: if isAdmin() &&
         isValidId(settingId) &&
-        isValidCampusSettings(incoming()) &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'enabled', 'lat', 'lng', 'radiusMeters', 'logoDataUrl', 'updatedAt'
-        ]);
+        (
+          (
+            settingId == 'branding' &&
+            isValidBrandingSettings(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['appName', 'logoDataUrl', 'updatedAt'])
+          ) ||
+          (
+            settingId != 'branding' &&
+            isValidCampusSettings(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'enabled', 'lat', 'lng', 'radiusMeters', 'appName', 'logoDataUrl', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if isSuperAdmin() && isValidId(settingId);
     }
 

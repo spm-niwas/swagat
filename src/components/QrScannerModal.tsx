@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { Camera, ImagePlus, QrCode, RefreshCw, X } from 'lucide-react';
 
+import { normalizeAppName } from '../utils/branding';
+
 interface QrScannerModalProps {
   open: boolean;
+  appName?: string;
   onClose: () => void;
   onScanOtp: (otp: string) => Promise<void> | void;
 }
@@ -25,7 +28,13 @@ export function extractSwagatOtpFromQr(rawText: string): string | null {
   return null;
 }
 
-export const QrScannerModal: React.FC<QrScannerModalProps> = ({ open, onClose, onScanOtp }) => {
+export const QrScannerModal: React.FC<QrScannerModalProps> = ({
+  open,
+  appName = 'Swagat',
+  onClose,
+  onScanOtp,
+}) => {
+  const cleanAppName = normalizeAppName(appName);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -55,7 +64,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({ open, onClose, o
     async (rawText: string): Promise<boolean> => {
       const otp = extractSwagatOtpFromQr(rawText);
       if (!otp) {
-        setErrorDetail('QR detected, but it is not a valid Swagat Guest Pass.');
+        setErrorDetail(`QR detected, but it is not a valid ${cleanAppName} Guest Pass.`);
         return false;
       }
       handledRef.current = true;
@@ -64,7 +73,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({ open, onClose, o
       await onScanOtp(otp);
       return true;
     },
-    [onClose, onScanOtp, stopCamera]
+    [cleanAppName, onClose, onScanOtp, stopCamera]
   );
 
   useEffect(() => {

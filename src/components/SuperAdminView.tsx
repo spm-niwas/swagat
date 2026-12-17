@@ -14,16 +14,18 @@ import {
   X,
 } from 'lucide-react';
 import type { ConfirmDialogConfig, DirectoryEntry, GeofenceConfig } from '../types/swagat';
+import { getAppInitial, normalizeAppName } from '../utils/branding';
 import { formatTitleCaseValue, validateGoogleAdminEmail } from '../utils/formatters';
 
 interface SuperAdminViewProps {
   directory: DirectoryEntry[];
+  appName: string;
   logoDataUrl: string;
   geofence: GeofenceConfig;
   onAddAdmin: (entry: Omit<DirectoryEntry, 'id'>) => Promise<void>;
   onUpdateAdmin: (id: string, name: string, email: string) => Promise<void>;
   onDeleteAdmin: (id: string) => Promise<void>;
-  onUpdateLogo: (dataUrl: string) => Promise<void>;
+  onUpdateBranding: (patch: { appName?: string; logoDataUrl?: string }) => Promise<void>;
   onUpdateGeofence: (geo: GeofenceConfig) => Promise<void>;
   onDeleteAllData: () => Promise<void>;
   onRequestConfirm: (cfg: ConfirmDialogConfig) => void;
@@ -34,12 +36,13 @@ type SuperSection = 'none' | 'add' | 'logo' | 'geofence' | 'reset';
 
 export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   directory,
+  appName,
   logoDataUrl,
   geofence,
   onAddAdmin,
   onUpdateAdmin,
   onDeleteAdmin,
-  onUpdateLogo,
+  onUpdateBranding,
   onUpdateGeofence,
   onDeleteAllData,
   onRequestConfirm,
@@ -57,10 +60,17 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
   const [editEmail, setEditEmail] = useState('');
   const [editEmailError, setEditEmailError] = useState('');
 
+  const [appNameInput, setAppNameInput] = useState(() => normalizeAppName(appName));
+  const [savingBrand, setSavingBrand] = useState(false);
+
   const [latInput, setLatInput] = useState(geofence.lat !== null ? String(geofence.lat) : '');
   const [lngInput, setLngInput] = useState(geofence.lng !== null ? String(geofence.lng) : '');
   const [radiusInput, setRadiusInput] = useState(String(geofence.radiusMeters || 100));
   const [capturingGps, setCapturingGps] = useState(false);
+
+  useEffect(() => {
+    setAppNameInput(normalizeAppName(appName));
+  }, [appName]);
 
   useEffect(() => {
     setLatInput(geofence.lat !== null ? String(geofence.lat) : '');
@@ -136,6 +146,26 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
     onShowToast(`Updated ${name}'s details.`);
   };
 
+  const handleSaveAppName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = appNameInput.trim();
+    if (!trimmed) {
+      onShowToast('Please enter an App Name.');
+      return;
+    }
+    const nextName = normalizeAppName(trimmed);
+    setSavingBrand(true);
+    try {
+      await onUpdateBranding({ appName: nextName });
+      setAppNameInput(nextName);
+      onShowToast(`App name updated to "${nextName}" across app & login!`);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'Could not update app name.');
+    } finally {
+      setSavingBrand(false);
+    }
+  };
+
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -161,8 +191,15 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
         const ctx = canvas.getContext('2d');
         ctx?.drawImage(img, 0, 0, w, h);
         const compressed = canvas.toDataURL('image/png', 0.9);
-        await onUpdateLogo(compressed);
-        onShowToast('Campus logo updated on Welcome Screen!');
+        setSavingBrand(true);
+        try {
+          await onUpdateBranding({ logoDataUrl: compressed });
+          onShowToast('App logo updated everywhere!');
+        } catch (err) {
+          onShowToast(err instanceof Error ? err.message : 'Could not save logo.');
+        } finally {
+          setSavingBrand(false);
+        }
       };
       img.src = String(ev.target?.result || '');
     };
@@ -435,44 +472,77 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
         </form>
       )}
 
-      {/* Institute Logo */}
+      {/* App Branding (Logo & Name) */}
       <button
         type="button"
         onClick={() => setOpenSection((prev) => (prev === 'logo' ? 'none' : 'logo'))}
         className="w-full min-h-[52px] bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800/80 text-slate-900 dark:text-slate-100 font-bold text-sm py-3.5 px-4 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-between transition"
       >
-        <span className="flex items-center gap-2.5">
-          <Building2 className="w-4 h-4 text-slate-700 dark:text-slate-300" />
-          <span>Institute Logo</span>
+        <span className="flex items-center gap-2.5 min-w-0">
+          <Building2 className="w-4 h-4 text-slate-700 dark:text-slate-300 shrink-0" />
+          <span className="truncate">App Branding (Logo &amp; Name)</span>
         </span>
         {openSection === 'logo' ? (
-          <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+          <ChevronUp className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
         ) : (
-          <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+          <ChevronDown className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
         )}
       </button>
 
       {openSection === 'logo' && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 shadow-sm border border-slate-200 dark:border-slate-800 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              Shown at the center of the Swagat welcome screen
+              Used for the app icon, login screen, header, and passes
             </p>
             <button
               type="button"
               onClick={() => setOpenSection('none')}
+              aria-label="Close App Branding"
               className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="flex items-center gap-3">
+
+          <form onSubmit={handleSaveAppName} className="space-y-2">
+            <label
+              htmlFor="superadmin-app-name"
+              className="block text-sm font-bold text-slate-700 dark:text-slate-200"
+            >
+              App Name
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="superadmin-app-name"
+                type="text"
+                maxLength={60}
+                value={appNameInput}
+                onChange={(e) => setAppNameInput(e.target.value)}
+                placeholder="Swagat"
+                className="flex-1 min-w-0 min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                type="submit"
+                disabled={savingBrand}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm shadow-xs transition shrink-0"
+              >
+                {savingBrand ? 'Saving...' : 'Save Name'}
+              </button>
+            </div>
+          </form>
+
+          <div className="flex items-center gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
             <div className="w-16 h-16 rounded-2xl bg-slate-50 dark:bg-slate-800 border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
               {logoDataUrl ? (
-                <img src={logoDataUrl} alt="Institute Logo" className="w-full h-full object-contain p-1 bg-white" />
+                <img
+                  src={logoDataUrl}
+                  alt={`${normalizeAppName(appName)} Logo`}
+                  className="w-full h-full object-contain p-1 bg-white"
+                />
               ) : (
-                <span className="text-sm font-bold text-slate-400 dark:text-slate-500 text-center px-1">
-                  No Logo
+                <span className="text-lg font-black text-blue-600 dark:text-blue-400">
+                  {getAppInitial(appName)}
                 </span>
               )}
             </div>
@@ -485,11 +555,17 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
               {logoDataUrl && (
                 <button
                   type="button"
-                  onClick={() => {
-                    onUpdateLogo('');
-                    onShowToast('Logo reset to placeholder.');
+                  disabled={savingBrand}
+                  onClick={async () => {
+                    setSavingBrand(true);
+                    try {
+                      await onUpdateBranding({ logoDataUrl: '' });
+                      onShowToast('Logo reset to default.');
+                    } finally {
+                      setSavingBrand(false);
+                    }
                   }}
-                  className="w-full min-h-[40px] bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold text-sm py-2 rounded-xl transition"
+                  className="w-full min-h-[40px] bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 disabled:opacity-60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-bold text-sm py-2 rounded-xl transition"
                 >
                   Remove Custom Logo
                 </button>
@@ -626,8 +702,8 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
                   Reset Campus Data
                 </h3>
                 <p className="text-sm text-rose-800/90 dark:text-rose-200/80 leading-relaxed">
-                  Clear all test visitor logs, users, housing units, guards, approved admins, logo,
-                  and geofence before going live.
+                  Clear all test visitor logs, users, housing units, guards, approved admins, app
+                  name, logo, and geofence before going live.
                 </p>
               </div>
             </div>
@@ -647,7 +723,7 @@ export const SuperAdminView: React.FC<SuperAdminViewProps> = ({
               onRequestConfirm({
                 title: 'Delete All Data?',
                 message:
-                  'This permanently deletes all visitor logs, staff, residents, family members, guards, housing units, approved admins, logo, and geofence settings. Super Admin access (director@spmniwas.in) stays active and demo data will not be restored.',
+                  'This permanently deletes all visitor logs, staff, residents, family members, guards, housing units, approved admins, app name, logo, and geofence settings. Super Admin access (director@spmniwas.in) stays active and demo data will not be restored.',
                 confirmLabel: 'Delete All Data',
                 requiredText: 'I agree',
                 onConfirm: async () => {

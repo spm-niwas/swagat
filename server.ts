@@ -63,7 +63,7 @@ interface DatabaseSchema {
   directory: DirectoryEntry[];
   housingUnits: string[];
   geofence: GeofenceConfig;
-  branding: { logoDataUrl: string };
+  branding: { appName: string; logoDataUrl: string };
 }
 
 function formatTime(ts: number): string {
@@ -145,6 +145,7 @@ function createSeedDatabase(): DatabaseSchema {
       radiusMeters: 100,
     },
     branding: {
+      appName: 'Swagat',
       logoDataUrl: '',
     },
   };
@@ -167,6 +168,14 @@ function loadDatabase(): DatabaseSchema {
       fs.writeFileSync(DB_FILE, JSON.stringify(seed, null, 2), 'utf8');
       return seed;
     }
+    parsed.branding = {
+      appName:
+        String(parsed.branding?.appName || '')
+          .trim()
+          .replace(/\s+/g, ' ')
+          .slice(0, 60) || 'Swagat',
+      logoDataUrl: String(parsed.branding?.logoDataUrl || ''),
+    };
     parsed.directory = parsed.directory.filter(
       (d) =>
         d.zone !== 'SUPERADMIN' &&
@@ -442,14 +451,24 @@ async function startServer() {
 
   app.patch('/api/visitors/:id', (req: Request, res: Response) => {
     const { id } = req.params;
-    const { status } = req.body as { status?: VisitorRecord['status'] };
+    const { status, passCode } = req.body as {
+      status?: VisitorRecord['status'];
+      passCode?: string;
+    };
     const idx = dbState.visitors.findIndex((v) => v.id === id);
     if (idx === -1) {
       res.status(404).json({ error: 'Visitor not found.' });
       return;
     }
+    const existing = dbState.visitors[idx];
+    if (existing.status === 'PRE_APPROVED' && status === 'APPROVED') {
+      if (!passCode || String(passCode).trim() !== String(existing.passCode || '').trim()) {
+        res.status(403).json({ error: 'Valid 4-digit guest PIN required to check in.' });
+        return;
+      }
+    }
     if (status) {
-      dbState.visitors[idx] = { ...dbState.visitors[idx], status, updatedAt: Date.now() };
+      dbState.visitors[idx] = { ...existing, status, updatedAt: Date.now() };
       persistAndBroadcast();
     }
     res.json(dbState.visitors[idx]);
@@ -625,8 +644,14 @@ async function startServer() {
 
   // Settings endpoints
   app.put('/api/settings/branding', (req: Request, res: Response) => {
-    const { logoDataUrl } = req.body as { logoDataUrl?: string };
-    dbState.branding = { logoDataUrl: logoDataUrl || '' };
+    const { logoDataUrl, appName } = req.body as { logoDataUrl?: string; appName?: string };
+    const nextName =
+      appName !== undefined
+        ? String(appName).trim().replace(/\s+/g, ' ').slice(0, 60) || 'Swagat'
+        : dbState.branding.appName || 'Swagat';
+    const nextLogo =
+      logoDataUrl !== undefined ? String(logoDataUrl || '') : dbState.branding.logoDataUrl || '';
+    dbState.branding = { appName: nextName, logoDataUrl: nextLogo };
     persistAndBroadcast();
     res.json(dbState.branding);
   });
@@ -655,6 +680,7 @@ async function startServer() {
         radiusMeters: 100,
       },
       branding: {
+        appName: 'Swagat',
         logoDataUrl: '',
       },
     };
@@ -665,15 +691,19 @@ async function startServer() {
   // Server-side Gemini AI endpoints (@google/genai)
   app.post('/api/gemini/invite', async (req: Request, res: Response) => {
     try {
-      const { guestName, destination, otp, note } = req.body as {
+      const { guestName, destination, otp, note, appName } = req.body as {
         guestName?: string;
         destination?: string;
         otp?: string;
         note?: string;
+        appName?: string;
       };
+      const cleanAppName = String(appName || dbState.branding.appName || 'Swagat')
+        .trim()
+        .slice(0, 60);
       const ai = getGeminiClient();
       const response = await generateWithFallback(ai, {
-        contents: `Write a warm, polite 2-sentence WhatsApp gate pass invitation for ${guestName || 'Guest'} visiting ${destination || 'SPM NIWAS'} at SPM NIWAS. Gate OTP is *${otp || '0000'}*. ${note ? 'Additional note: ' + note : ''}`,
+        contents: `Write a warm, polite 2-sentence WhatsApp gate pass invitation via ${cleanAppName} for ${guestName || 'Guest'} visiting ${destination || 'SPM NIWAS'} at SPM NIWAS. Gate OTP is *${otp || '0000'}*. ${note ? 'Additional note: ' + note : ''}`,
       });
       res.json({ text: (response.text ?? '').trim() });
     } catch (err) {
@@ -832,7 +862,11 @@ async function startServer() {
         return;
       }
 
-      const safeTitle = String(body.title || 'Swagat Gate Alert').trim().slice(0, 100);
+      const safeAppName =
+        String((body as { appName?: string }).appName || dbState.branding.appName || 'Swagat')
+          .trim()
+          .slice(0, 60) || 'Swagat';
+      const safeTitle = String(body.title || `${safeAppName} Gate Alert`).trim().slice(0, 100);
       const safeBody = String(body.body || 'New activity at SPM NIWAS Main Gate.')
         .trim()
         .slice(0, 240);
@@ -846,6 +880,7 @@ async function startServer() {
           .slice(0, 64) || 'swagat-gate-alert';
 
       const payloadJson = JSON.stringify({
+        appName: safeAppName,
         title: safeTitle,
         body: safeBody,
         url: safeUrl,

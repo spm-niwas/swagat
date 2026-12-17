@@ -28,6 +28,23 @@
           root.style.colorScheme = t;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', t === 'dark' ? '#0f172a' : '#ffffff');
+          var rawBrand = localStorage.getItem('swagat_branding_v1');
+          if (rawBrand) {
+            var brand = JSON.parse(rawBrand);
+            var appName = (brand && typeof brand.appName === 'string' && brand.appName.trim()) ? brand.appName.trim().slice(0, 60) : 'Swagat';
+            document.title = appName + ' — Guest Welcome App';
+            var appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+            if (appleTitle) appleTitle.setAttribute('content', appName);
+            if (brand && typeof brand.logoDataUrl === 'string' && brand.logoDataUrl) {
+              var iconLink = document.querySelector('link[rel="icon"]');
+              if (iconLink) {
+                iconLink.setAttribute('href', brand.logoDataUrl);
+                iconLink.setAttribute('type', 'image/png');
+              }
+              var appleIcon = document.querySelector('link[rel="apple-touch-icon"]');
+              if (appleIcon) appleIcon.setAttribute('href', brand.logoDataUrl);
+            }
+          }
         } catch (e) {}
       })();
     </script>

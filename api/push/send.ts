@@ -20,6 +20,7 @@ interface VercelReq {
         body?: string;
         url?: string;
         tag?: string;
+        appName?: string;
       };
 }
 
@@ -262,7 +263,8 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       return;
     }
 
-    const safeTitle = String(body.title || 'Swagat Gate Alert').trim().slice(0, 100);
+    const safeAppName = String(body.appName || 'Swagat').trim().slice(0, 60) || 'Swagat';
+    const safeTitle = String(body.title || `${safeAppName} Gate Alert`).trim().slice(0, 100);
     const safeBody = String(body.body || 'New activity at SPM NIWAS Main Gate.')
       .trim()
       .slice(0, 240);
@@ -276,6 +278,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         .slice(0, 64) || 'swagat-gate-alert';
 
     const payloadJson = JSON.stringify({
+      appName: safeAppName,
       title: safeTitle,
       body: safeBody,
       url: safeUrl,

@@ -4,6 +4,7 @@ import { Smartphone } from 'lucide-react';
 import { auth } from './firebase';
 import type {
   AppStatePayload,
+  BrandingConfig,
   ConfirmDialogConfig,
   DirectoryEntry,
   GeofenceConfig,
@@ -14,6 +15,13 @@ import type {
   VisitorRecord,
   VisitorStatus,
 } from './types/swagat';
+import {
+  DEFAULT_APP_NAME,
+  applyDocumentBranding,
+  loadCachedBranding,
+  normalizeAppName,
+  saveCachedBranding,
+} from './utils/branding';
 import {
   canHostViewVisitor,
   formatDirectoryLabel,
@@ -37,7 +45,7 @@ import {
   deleteVisitorsApi,
   fetchAppState,
   subscribeToAppEvents,
-  updateBrandingLogoApi,
+  updateBrandingApi,
   updateDirectoryEntryApi,
   updateGeofenceApi,
   updateVisitorStatusApi,
@@ -63,6 +71,7 @@ import {
   signInWithGoogleFirebase,
   signOutFirebase,
   subscribeFirestoreCampusState,
+  subscribePublicBranding,
 } from './services/firestoreSync';
 import { HeaderBar } from './components/HeaderBar';
 import { LoginView } from './components/LoginView';
@@ -106,7 +115,9 @@ export default function App() {
     lng: null,
     radiusMeters: 100,
   });
-  const [logoDataUrl, setLogoDataUrl] = useState('');
+  const [branding, setBranding] = useState<BrandingConfig>(() => loadCachedBranding());
+  const appName = normalizeAppName(branding.appName);
+  const logoDataUrl = branding.logoDataUrl || '';
   const [loading, setLoading] = useState(true);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -195,12 +206,35 @@ export default function App() {
     toastTimerRef.current = setTimeout(() => setToastMessage(null), 3400);
   }, []);
 
+  useEffect(() => {
+    applyDocumentBranding({ appName, logoDataUrl });
+  }, [appName, logoDataUrl, theme]);
+
+  useEffect(() => {
+    const unsub = subscribePublicBranding((nextBranding) => {
+      const normalized: BrandingConfig = {
+        appName: normalizeAppName(nextBranding.appName),
+        logoDataUrl: nextBranding.logoDataUrl || '',
+      };
+      setBranding(normalized);
+      saveCachedBranding(normalized);
+    });
+    return () => unsub();
+  }, []);
+
   const applyServerState = useCallback((data: Partial<AppStatePayload>) => {
     if (Array.isArray(data.visitors)) setVisitors(data.visitors);
     if (Array.isArray(data.directory)) setDirectory(data.directory);
     if (Array.isArray(data.housingUnits)) setHousingUnits(data.housingUnits);
     if (data.geofence) setGeofence(data.geofence);
-    if (data.branding) setLogoDataUrl(data.branding.logoDataUrl || '');
+    if (data.branding) {
+      const normalized: BrandingConfig = {
+        appName: normalizeAppName(data.branding.appName),
+        logoDataUrl: data.branding.logoDataUrl || '',
+      };
+      setBranding(normalized);
+      saveCachedBranding(normalized);
+    }
     setLoading(false);
   }, []);
 
@@ -509,6 +543,7 @@ export default function App() {
             new Notification(`Guest at Main Gate — ${latest.visitorName}`, {
               body: `${latest.visitorType} for ${latest.destination}. Tap to Approve or Deny.`,
               tag: 'swagat-gate-arrival',
+              ...(logoDataUrl ? { icon: logoDataUrl } : {}),
             });
           } catch {
             // ignore Notification failure
@@ -523,6 +558,7 @@ export default function App() {
     currentRole,
     directory,
     hostAlertsEnabled,
+    logoDataUrl,
     startDoorbellLoop,
     stopDoorbellLoop,
     showToast,
@@ -793,7 +829,7 @@ export default function App() {
   const handleTestHostAlerts = async (): Promise<{ ok: boolean; message: string }> => {
     unlockSharedAudioContext();
     playGateDoorbellChime();
-    const res = await sendTestBackgroundPush(firebaseUser, currentRole);
+    const res = await sendTestBackgroundPush(firebaseUser, currentRole, appName);
     showToast(res.message);
     return res;
   };
@@ -813,10 +849,10 @@ export default function App() {
       }
       const appUrl = window.location.href.split('?')[0];
       const unitLine = unit ? `\nAssigned: ${unit}` : '';
-      const msg = `Namaste ${name}! Your Swagat access for *SPM NIWAS* is active.\n\nLink: ${appUrl}\nGoogle ID: ${email}${unitLine}\n\nOpen the link and tap *Continue with Google* using ${email}.`;
+      const msg = `Namaste ${name}! Your ${appName} access for *SPM NIWAS* is active.\n\nLink: ${appUrl}\nGoogle ID: ${email}${unitLine}\n\nOpen the link and tap *Continue with Google* using ${email}.`;
       setSharePayload({ name, email, phone, message: msg });
     },
-    [session?.email, session?.phone, showToast]
+    [appName, session?.email, session?.phone, showToast]
   );
 
   const isCloudMode = Boolean(firebaseUser);
@@ -824,7 +860,7 @@ export default function App() {
   const saveCreateVisitor = async (rec: Omit<VisitorRecord, 'id'>): Promise<WalkInPushResult | void> => {
     const created = isCloudMode ? await fsCreateVisitor(rec) : await createVisitor(rec);
     if (created.status === 'PENDING' && isCloudMode) {
-      return notifyHostsForWalkIn(created).catch((err) => ({
+      return notifyHostsForWalkIn(created, appName).catch((err) => ({
         ok: false,
         sent: 0,
         failed: 0,
@@ -835,12 +871,16 @@ export default function App() {
     }
   };
 
-  const saveUpdateVisitorStatus = async (id: string, status: VisitorStatus) => {
+  const saveUpdateVisitorStatus = async (
+    id: string,
+    status: VisitorStatus,
+    verifiedPassCode?: string
+  ) => {
     const targetVisitor = visitors.find((v) => v.id === id);
     if (isCloudMode) {
-      await fsUpdateVisitorStatus(id, status);
+      await fsUpdateVisitorStatus(id, status, verifiedPassCode);
     } else {
-      await updateVisitorStatusApi(id, status);
+      await updateVisitorStatusApi(id, status, verifiedPassCode);
     }
     if (
       isCloudMode &&
@@ -848,7 +888,7 @@ export default function App() {
       targetVisitor.status === 'PENDING' &&
       (status === 'APPROVED' || status === 'DENIED')
     ) {
-      notifyGuardsForDecision(targetVisitor, status).catch(() => {});
+      notifyGuardsForDecision(targetVisitor, status, appName).catch(() => {});
     }
   };
 
@@ -924,17 +964,23 @@ export default function App() {
     }
   };
 
-  const saveUpdateLogo = async (url: string) => {
+  const saveUpdateBranding = async (patch: Partial<BrandingConfig>) => {
+    const nextBranding: BrandingConfig = {
+      appName: normalizeAppName(patch.appName !== undefined ? patch.appName : appName),
+      logoDataUrl: patch.logoDataUrl !== undefined ? patch.logoDataUrl : logoDataUrl,
+    };
     if (isCloudMode) {
-      await fsUpdateCampusSettings(geofence, logoDataUrl, { logoDataUrl: url });
+      await fsUpdateCampusSettings(geofence, { appName, logoDataUrl }, patch);
     } else {
-      await updateBrandingLogoApi(url);
+      await updateBrandingApi(patch);
     }
+    setBranding(nextBranding);
+    saveCachedBranding(nextBranding);
   };
 
   const saveUpdateGeofence = async (geo: GeofenceConfig) => {
     if (isCloudMode) {
-      await fsUpdateCampusSettings(geofence, logoDataUrl, { geofence: geo });
+      await fsUpdateCampusSettings(geofence, { appName, logoDataUrl }, { geofence: geo });
     } else {
       await updateGeofenceApi(geo);
     }
@@ -946,10 +992,12 @@ export default function App() {
     } else {
       await deleteAllTestDataApi();
     }
+    const defaultBrand: BrandingConfig = { appName: DEFAULT_APP_NAME, logoDataUrl: '' };
     setVisitors([]);
     setDirectory([]);
     setHousingUnits([]);
-    setLogoDataUrl('');
+    setBranding(defaultBrand);
+    saveCachedBranding(defaultBrand);
     setGeofence({ enabled: false, lat: null, lng: null, radiusMeters: 100 });
     knownPendingIdsRef.current = null;
     setSession((prev) =>
@@ -1099,6 +1147,7 @@ export default function App() {
           session={session}
           currentRole={currentRole}
           directory={directory}
+          appName={appName}
           logoDataUrl={logoDataUrl}
           theme={theme}
           onToggleTheme={handleToggleTheme}
@@ -1118,11 +1167,12 @@ export default function App() {
         {loading ? (
           <div className="flex-1 flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
             <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">
-              Connecting to SPM NIWAS...
+              Connecting to {appName}...
             </p>
           </div>
         ) : !session ? (
           <LoginView
+            appName={appName}
             logoDataUrl={logoDataUrl}
             googleLoading={googleLoading}
             firebaseEmail={firebaseUser?.email || null}
@@ -1145,7 +1195,7 @@ export default function App() {
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
                     {currentRole === 'guard' ? 'Guard Gate Console' : 'Host'} can only be
-                    opened on a mobile phone. Please open Swagat on your mobile device.
+                    opened on a mobile phone. Please open {appName} on your mobile device.
                   </p>
                 </div>
                 <button
@@ -1170,6 +1220,7 @@ export default function App() {
                   <GuardView
                     visitors={visitors}
                     directory={directory}
+                    appName={appName}
                     guardJoinedAtMs={
                       devPreviewOverride ||
                       session.role === 'admin' ||
@@ -1180,19 +1231,22 @@ export default function App() {
                     backgroundPushState={backgroundPushState}
                     onEnableBackgroundPush={handleEnableBackgroundPush}
                     onEnforceGeofence={enforceGuardGeofence}
-                    onLookupPreApprovedPass={async (code) => {
+                    onLookupPreApprovedPass={async (code, visitorId) => {
                       if (isCloudMode) {
-                        return fsLookupPreApprovedByPassCode(code);
+                        return fsLookupPreApprovedByPassCode(code, visitorId);
                       }
                       return (
                         visitors.find(
-                          (v) => v.passCode === code && v.status === 'PRE_APPROVED'
+                          (v) =>
+                            v.passCode === code &&
+                            v.status === 'PRE_APPROVED' &&
+                            (!visitorId || v.id === visitorId)
                         ) || null
                       );
                     }}
                     onCreateVisitor={saveCreateVisitor}
-                    onUpdateVisitorStatus={async (id, st) => {
-                      await saveUpdateVisitorStatus(id, st);
+                    onUpdateVisitorStatus={async (id, st, verifiedPassCode) => {
+                      await saveUpdateVisitorStatus(id, st, verifiedPassCode);
                       const labels: Record<VisitorStatus, string> = {
                         PENDING: 'Pending approval',
                         PRE_APPROVED: 'Pre-approved',
@@ -1212,6 +1266,7 @@ export default function App() {
                     session={session}
                     visitors={visitors}
                     directory={directory}
+                    appName={appName}
                     logoDataUrl={logoDataUrl}
                     hostAlertsEnabled={hostAlertsEnabled}
                     backgroundPushState={backgroundPushState}
@@ -1225,7 +1280,7 @@ export default function App() {
                       showToast('Synced latest Main Gate requests!');
                     }}
                     onCreateVisitor={async (rec) => {
-                      await saveCreateVisitor(rec);
+                      return isCloudMode ? fsCreateVisitor(rec) : createVisitor(rec);
                     }}
                     onUpdateVisitorStatus={async (id, st) => {
                       await saveUpdateVisitorStatus(id, st);
@@ -1383,6 +1438,7 @@ export default function App() {
             {currentRole === 'superadmin' && (
               <SuperAdminView
                 directory={directory}
+                appName={appName}
                 logoDataUrl={logoDataUrl}
                 geofence={geofence}
                 onAddAdmin={async (entry) => {
@@ -1395,7 +1451,7 @@ export default function App() {
                   await saveDeleteDirectoryEntry(id);
                   showToast('Deleted from Approved Admins.');
                 }}
-                onUpdateLogo={saveUpdateLogo}
+                onUpdateBranding={saveUpdateBranding}
                 onUpdateGeofence={saveUpdateGeofence}
                 onDeleteAllData={handleDeleteAllData}
                 onRequestConfirm={setConfirmConfig}
@@ -1416,6 +1472,7 @@ export default function App() {
       {/* Modals */}
       <PassModal
         visitor={activePassVisitor}
+        appName={appName}
         logoDataUrl={logoDataUrl}
         onClose={() => setActivePassVisitor(null)}
       />
@@ -1431,6 +1488,7 @@ export default function App() {
 
       <ShareInviteModal
         payload={sharePayload}
+        appName={appName}
         onClose={() => setSharePayload(null)}
         onCopy={async () => {
           if (!sharePayload) return;

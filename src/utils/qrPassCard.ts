@@ -13,6 +13,7 @@ export interface QrPassCardInput {
   note?: string;
   vehicleNumber?: string;
   logoDataUrl?: string;
+  appName?: string;
 }
 
 export interface GeneratedQrPassCard {
@@ -80,10 +81,12 @@ export async function generateQrDataUrl(payload: {
   guestName: string;
   destination: string;
   zone: AccessZone;
+  appName?: string;
 }): Promise<string> {
   const zoneLabel = payload.zone === 'OFFICE' ? 'Corporate Office' : 'Residential Wing';
+  const cleanAppName = String(payload.appName || 'Swagat').trim() || 'Swagat';
   const qrText = [
-    'SPM NIWAS - SWAGAT PASS',
+    `SPM NIWAS - ${cleanAppName.toUpperCase()} PASS`,
     `OTP - ${payload.otp}`,
     `Guest - ${payload.guestName}`,
     `Unit - ${payload.destination}`,
@@ -150,13 +153,15 @@ export async function generateMobileQrPassCard(
     }
   }
 
+  const cleanAppName = String(input.appName || 'Swagat').trim() || 'Swagat';
   ctx.fillStyle = '#fbbf24';
   ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.fillText('SPM NIWAS · GUEST WELCOME PASS', headerTextX, 88);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 46px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Swagat', headerTextX, 142);
+  ctx.font = '800 42px "Plus Jakarta Sans", system-ui, sans-serif';
+  const brandLines = wrapLines(ctx, cleanAppName, width - headerTextX - 48, 1);
+  ctx.fillText(brandLines[0] || cleanAppName, headerTextX, 142);
 
   // Zone Pill
   drawRoundedRect(ctx, 48, 252, width - 96, 56, 16);
@@ -185,6 +190,7 @@ export async function generateMobileQrPassCard(
     guestName: input.guestName,
     destination: input.destination,
     zone: input.zone,
+    appName: cleanAppName,
   });
   const qrImg = await loadImage(qrDataUrl);
   const qrSize = 264;
@@ -266,8 +272,9 @@ export async function generateMobileQrPassCard(
     }, 'image/png');
   });
 
+  const safeApp = cleanAppName.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Swagat';
   const safeGuest = input.guestName.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Guest';
-  const fileName = `Swagat-Pass-${safeGuest}-${input.otp}.png`;
+  const fileName = `${safeApp}-Pass-${safeGuest}-${input.otp}.png`;
 
   return { dataUrl, blob, fileName };
 }
@@ -304,8 +311,10 @@ export type ShareQrResult = 'shared' | 'cancelled' | 'copied_and_downloaded' | '
 
 export async function shareQrPassImage(
   card: GeneratedQrPassCard,
-  caption: string
+  caption: string,
+  appName = 'Swagat'
 ): Promise<ShareQrResult> {
+  const cleanAppName = String(appName || 'Swagat').trim() || 'Swagat';
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
       const file = new File([card.blob], card.fileName, { type: 'image/png' });
@@ -315,7 +324,7 @@ export async function shareQrPassImage(
       if (!navWithCanShare.canShare || navWithCanShare.canShare({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: 'Swagat Guest Entry Pass',
+          title: `${cleanAppName} Guest Entry Pass`,
           text: caption,
         });
         return 'shared';

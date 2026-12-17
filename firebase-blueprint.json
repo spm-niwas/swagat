@@ -104,7 +104,7 @@
     },
     "VisitorRecord": {
       "title": "Visitor Gate Log",
-      "description": "Visitor entry or pre-approved pass record tracked from gate arrival to checkout.",
+      "description": "Visitor entry or pre-approved pass record tracked from gate arrival to checkout. Pre-approved records store a masked '****' passCode until checked in with verified PIN.",
       "type": "object",
       "properties": {
         "visitorName": { "type": "string", "minLength": 1, "maxLength": 100 },
@@ -128,19 +128,68 @@
       },
       "required": ["visitorName", "visitorPhone", "visitorType", "zone", "destination", "createdByUid", "passCode", "status", "timeLabel", "createdAt", "updatedAt"]
     },
+    "VisitorSecret": {
+      "title": "Pre-Approved Pass Secret",
+      "description": "Host and Admin only secret storing the plaintext 4-digit pre-approved challenge PIN away from Guard reads.",
+      "type": "object",
+      "properties": {
+        "visitorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passCode": { "type": "string", "minLength": 4, "maxLength": 8 },
+        "hostUid": { "type": "string", "maxLength": 128 },
+        "hostUids": { "type": "array" },
+        "hostEmails": { "type": "array" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visitorId", "passCode", "createdByUid", "createdAt"]
+    },
+    "PassCheck": {
+      "title": "Pre-Approved PIN Verification Proof",
+      "description": "Non-listable verification index keyed by '{visitorId}_{pin}' used by Firestore rules to verify Guard PIN entry.",
+      "type": "object",
+      "properties": {
+        "visitorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visitorId", "createdByUid", "createdAt"]
+    },
+    "OtpLookup": {
+      "title": "Pre-Approved PIN Fast-Track Index",
+      "description": "Non-listable lookup index keyed by 'pin_{pin}' resolving a guest-presented PIN or QR code to its visitorId.",
+      "type": "object",
+      "properties": {
+        "visitorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visitorId", "createdByUid", "createdAt"]
+    },
     "CampusSettings": {
       "title": "Campus Settings",
-      "description": "Campus geofence configuration and branding logo.",
+      "description": "Campus geofence configuration, app name, and branding logo.",
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
         "lat": { "type": "number" },
         "lng": { "type": "number" },
         "radiusMeters": { "type": "number" },
+        "appName": { "type": "string", "minLength": 1, "maxLength": 60 },
         "logoDataUrl": { "type": "string", "maxLength": 500000 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["enabled", "radiusMeters", "logoDataUrl", "updatedAt"]
+    },
+    "BrandingSettings": {
+      "title": "Public App Branding Settings",
+      "description": "Non-PII public app name and uploaded logo displayed across login screen, header, and app icon.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "logoDataUrl": { "type": "string", "maxLength": 500000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["appName", "logoDataUrl", "updatedAt"]
     },
     "PushSubscription": {
       "title": "Web Push Subscription",
@@ -189,7 +238,19 @@
     },
     "/visitors/{visitorId}": {
       "schema": { "$ref": "#/entities/VisitorRecord" },
-      "description": "Live visitor gate activity and pre-approved passes."
+      "description": "Live visitor gate activity and pre-approved passes (PIN masked on PRE_APPROVED)."
+    },
+    "/visitorSecrets/{visitorId}": {
+      "schema": { "$ref": "#/entities/VisitorSecret" },
+      "description": "Host and Admin only plaintext challenge PIN storage for pre-approved passes."
+    },
+    "/passChecks/{checkId}": {
+      "schema": { "$ref": "#/entities/PassCheck" },
+      "description": "Non-listable PIN proof documents keyed by '{visitorId}_{pin}'."
+    },
+    "/otpLookups/{pinId}": {
+      "schema": { "$ref": "#/entities/OtpLookup" },
+      "description": "Non-listable fast-track lookup documents keyed by 'pin_{pin}'."
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/CampusSettings" },

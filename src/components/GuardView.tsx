@@ -32,13 +32,18 @@ import { QrScannerModal } from './QrScannerModal';
 interface GuardViewProps {
   visitors: VisitorRecord[];
   directory: DirectoryEntry[];
+  appName?: string;
   guardJoinedAtMs?: number;
   backgroundPushState: BackgroundPushState;
   onEnableBackgroundPush: () => Promise<void>;
   onEnforceGeofence: () => boolean;
-  onLookupPreApprovedPass?: (code: string) => Promise<VisitorRecord | null>;
+  onLookupPreApprovedPass?: (code: string, visitorId?: string) => Promise<VisitorRecord | null>;
   onCreateVisitor: (record: Omit<VisitorRecord, 'id'>) => Promise<WalkInPushResult | void>;
-  onUpdateVisitorStatus: (id: string, status: VisitorStatus) => Promise<void>;
+  onUpdateVisitorStatus: (
+    id: string,
+    status: VisitorStatus,
+    verifiedPassCode?: string
+  ) => Promise<void>;
   onOpenPassModal: (visitor: VisitorRecord) => void;
   onShowToast: (msg: string) => void;
 }
@@ -46,6 +51,7 @@ interface GuardViewProps {
 export const GuardView: React.FC<GuardViewProps> = ({
   visitors,
   directory,
+  appName = 'Swagat',
   guardJoinedAtMs,
   backgroundPushState,
   onEnableBackgroundPush,
@@ -70,6 +76,10 @@ export const GuardView: React.FC<GuardViewProps> = ({
   const [visitorIdProof, setVisitorIdProof] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
+  const [qrTargetVisitorId, setQrTargetVisitorId] = useState<string | undefined>(undefined);
+  const [inlinePinVisitorId, setInlinePinVisitorId] = useState<string | null>(null);
+  const [inlinePinValue, setInlinePinValue] = useState('');
+  const [verifyingPin, setVerifyingPin] = useState(false);
   const [walkInPushFeedback, setWalkInPushFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -192,28 +202,63 @@ export const GuardView: React.FC<GuardViewProps> = ({
     }
   };
 
-  const verifyOtpCode = async (rawCode: string) => {
+  const verifyOtpCode = async (rawCode: string, expectedVisitorId?: string) => {
     if (!onEnforceGeofence()) return;
-    const code = rawCode.trim();
+    const code = rawCode.replace(/\D/g, '').trim();
     if (code.length !== 4) {
-      onShowToast('Enter a valid 4-digit OTP code.');
+      onShowToast('Enter a valid 4-digit guest PIN.');
       return;
     }
-    let match = visibleVisitors.find(
-      (v) => v.passCode === code && (v.status === 'PRE_APPROVED' || v.status === 'APPROVED')
-    );
-    if (!match && onLookupPreApprovedPass) {
-      match = (await onLookupPreApprovedPass(code)) || undefined;
+    setVerifyingPin(true);
+    try {
+      let match: VisitorRecord | undefined;
+      if (expectedVisitorId) {
+        if (onLookupPreApprovedPass) {
+          match = (await onLookupPreApprovedPass(code, expectedVisitorId)) || undefined;
+        } else {
+          match = visibleVisitors.find(
+            (v) =>
+              v.id === expectedVisitorId && v.status === 'PRE_APPROVED' && v.passCode === code
+          );
+        }
+        if (!match) {
+          const expectedGuest = visibleVisitors.find((v) => v.id === expectedVisitorId);
+          onShowToast(
+            expectedGuest
+              ? `Incorrect PIN for ${expectedGuest.visitorName}. Ask the guest for their 4-digit PIN.`
+              : 'Incorrect PIN for this guest.'
+          );
+          return;
+        }
+      } else {
+        if (onLookupPreApprovedPass) {
+          match = (await onLookupPreApprovedPass(code)) || undefined;
+        }
+        if (!match) {
+          match = visibleVisitors.find(
+            (v) => v.passCode === code && (v.status === 'PRE_APPROVED' || v.status === 'APPROVED')
+          );
+        }
+        if (!match) {
+          onShowToast('Invalid or expired guest PIN.');
+          return;
+        }
+      }
+
+      if (match.status === 'PRE_APPROVED') {
+        await onUpdateVisitorStatus(match.id, 'APPROVED', code);
+        match = { ...match, status: 'APPROVED', passCode: code };
+      }
+      setOtpCode('');
+      setInlinePinVisitorId(null);
+      setInlinePinValue('');
+      setQrTargetVisitorId(undefined);
+      onOpenPassModal(match);
+    } catch (err) {
+      onShowToast(err instanceof Error ? err.message : 'PIN verification failed.');
+    } finally {
+      setVerifyingPin(false);
     }
-    if (!match) {
-      onShowToast('Invalid or expired OTP code.');
-      return;
-    }
-    setOtpCode('');
-    if (match.status === 'PRE_APPROVED') {
-      await onUpdateVisitorStatus(match.id, 'APPROVED');
-    }
-    onOpenPassModal(match);
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -349,7 +394,7 @@ export const GuardView: React.FC<GuardViewProps> = ({
               const isOffice = v.zone === 'OFFICE';
               const statusLabelMap: Record<VisitorStatus, { text: string; cls: string }> = {
                 PENDING: { text: 'Pending', cls: 'text-amber-700 dark:text-amber-400' },
-                PRE_APPROVED: { text: `OTP ${v.passCode}`, cls: 'text-blue-700 dark:text-blue-400' },
+                PRE_APPROVED: { text: 'PIN Required', cls: 'text-blue-700 dark:text-blue-400' },
                 APPROVED: { text: 'Inside', cls: 'text-emerald-700 dark:text-emerald-400' },
                 DENIED: { text: 'Denied', cls: 'text-rose-700 dark:text-rose-400' },
                 CHECKED_OUT: { text: 'Checked Out', cls: 'text-slate-500 dark:text-slate-400' },
@@ -429,14 +474,73 @@ export const GuardView: React.FC<GuardViewProps> = ({
                   )}
 
                   {v.status === 'PRE_APPROVED' && (
-                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateVisitorStatus(v.id, 'APPROVED')}
-                        className="w-full min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm py-2 rounded-xl transition"
-                      >
-                        Check In Guest (OTP {v.passCode})
-                      </button>
+                    <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      {inlinePinVisitorId === v.id ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void verifyOtpCode(inlinePinValue, v.id);
+                          }}
+                          className="flex items-center gap-2"
+                        >
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={4}
+                            autoFocus
+                            value={inlinePinValue}
+                            onChange={(e) =>
+                              setInlinePinValue(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))
+                            }
+                            placeholder="Guest PIN"
+                            aria-label={`Enter 4-digit PIN for ${v.visitorName}`}
+                            className="w-[112px] shrink-0 min-h-[42px] bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-bold font-mono-tabular tracking-widest text-center text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                          <button
+                            type="submit"
+                            disabled={verifyingPin}
+                            className="flex-1 min-h-[42px] bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm px-3 py-2 rounded-xl transition"
+                          >
+                            {verifyingPin ? 'Checking...' : 'Check In'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInlinePinVisitorId(null);
+                              setInlinePinValue('');
+                            }}
+                            aria-label="Cancel PIN entry"
+                            className="min-w-[42px] min-h-[42px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl flex items-center justify-center transition"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInlinePinVisitorId(v.id);
+                              setInlinePinValue('');
+                            }}
+                            className="flex-1 min-h-[42px] bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm px-3 py-2 rounded-xl transition"
+                          >
+                            Enter Guest PIN
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!onEnforceGeofence()) return;
+                              setQrTargetVisitorId(v.id);
+                              setQrScannerOpen(true);
+                            }}
+                            className="min-h-[42px] bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 font-bold text-sm px-3.5 py-2 rounded-xl transition inline-flex items-center justify-center gap-1.5"
+                          >
+                            <QrCode className="w-4 h-4" />
+                            <span>Scan QR</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -444,6 +548,16 @@ export const GuardView: React.FC<GuardViewProps> = ({
             })
           )}
         </div>
+
+        <QrScannerModal
+          open={qrScannerOpen}
+          appName={appName}
+          onClose={() => {
+            setQrScannerOpen(false);
+            setQrTargetVisitorId(undefined);
+          }}
+          onScanOtp={(code) => verifyOtpCode(code, qrTargetVisitorId)}
+        />
       </section>
     );
   }
@@ -468,20 +582,22 @@ export const GuardView: React.FC<GuardViewProps> = ({
             maxLength={4}
             value={otpCode}
             onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))}
-            placeholder="OTP"
-            aria-label="Pre-approved 4-digit OTP"
+            placeholder="PIN"
+            aria-label="Pre-approved 4-digit guest PIN"
             className="w-[88px] sm:w-[108px] shrink-0 min-h-[44px] bg-white/15 border border-white/30 rounded-xl px-2.5 py-2.5 text-sm font-bold font-mono-tabular tracking-widest placeholder-blue-100 text-white text-center focus:outline-none focus:ring-2 focus:ring-white"
           />
           <button
             type="submit"
-            className="min-h-[44px] bg-white text-blue-700 font-bold text-sm px-4 py-2.5 rounded-xl shadow-xs hover:bg-blue-50 active:scale-95 transition shrink-0"
+            disabled={verifyingPin}
+            className="min-h-[44px] bg-white text-blue-700 font-bold text-sm px-4 py-2.5 rounded-xl shadow-xs hover:bg-blue-50 disabled:opacity-60 active:scale-95 transition shrink-0"
           >
-            Verify
+            {verifyingPin ? 'Checking...' : 'Verify'}
           </button>
           <button
             type="button"
             onClick={() => {
               if (!onEnforceGeofence()) return;
+              setQrTargetVisitorId(undefined);
               setQrScannerOpen(true);
             }}
             className="flex-1 min-w-[96px] min-h-[44px] bg-slate-900/90 hover:bg-slate-900 text-white border border-white/25 font-bold text-sm px-3 py-2.5 rounded-xl shadow-xs active:scale-95 transition inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
@@ -860,8 +976,12 @@ export const GuardView: React.FC<GuardViewProps> = ({
 
       <QrScannerModal
         open={qrScannerOpen}
-        onClose={() => setQrScannerOpen(false)}
-        onScanOtp={verifyOtpCode}
+        appName={appName}
+        onClose={() => {
+          setQrScannerOpen(false);
+          setQrTargetVisitorId(undefined);
+        }}
+        onScanOtp={(code) => verifyOtpCode(code, qrTargetVisitorId)}
       />
     </section>
   );

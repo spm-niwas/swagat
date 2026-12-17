@@ -1,7 +1,9 @@
 import React from 'react';
 import { AlertCircle, Building2, RefreshCw } from 'lucide-react';
+import { normalizeAppName } from '../utils/branding';
 
 interface LoginViewProps {
+  appName: string;
   logoDataUrl: string;
   googleLoading?: boolean;
   firebaseEmail?: string | null;
@@ -11,6 +13,7 @@ interface LoginViewProps {
 }
 
 export const LoginView: React.FC<LoginViewProps> = ({
+  appName,
   logoDataUrl,
   googleLoading = false,
   firebaseEmail = null,
@@ -18,6 +21,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
   onGoogleLogin,
   onSwitchGoogleAccount,
 }) => {
+  const cleanAppName = normalizeAppName(appName);
+
   return (
     <section className="flex-1 overflow-y-auto no-scrollbar p-6 flex flex-col justify-between bg-slate-50 dark:bg-slate-950 relative transition-colors duration-200">
       <div className="my-auto flex flex-col items-center text-center space-y-5 relative z-10 max-w-sm w-full mx-auto">
@@ -31,7 +36,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
           {logoDataUrl ? (
             <img
               src={logoDataUrl}
-              alt="SPM NIWAS Logo"
+              alt={`${cleanAppName} Logo`}
               className="w-full h-full object-contain p-1.5 bg-white"
             />
           ) : (
@@ -44,7 +49,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
         <div className="space-y-1">
           <h2 className="font-swagat text-lg font-black text-slate-900 dark:text-slate-50 leading-tight">
-            Swagat
+            {cleanAppName}
           </h2>
           <p className="text-sm font-semibold text-slate-600 dark:text-slate-400">
             Guest Welcome App

@@ -215,7 +215,7 @@ export async function syncExistingPushSubscription(
 
 async function dispatchWebPush(
   subscriptions: PushSubscriptionPayload[],
-  notification: { title: string; body: string; url?: string; tag?: string }
+  notification: { title: string; body: string; url?: string; tag?: string; appName?: string }
 ): Promise<{ ok: boolean; sent: number; failed: number; error?: string }> {
   if (subscriptions.length === 0) {
     return { ok: false, sent: 0, failed: 0, error: 'No active device subscriptions found.' };
@@ -275,8 +275,10 @@ async function dispatchWebPush(
 
 export async function sendTestBackgroundPush(
   user: User | null,
-  role: RoleType
+  role: RoleType,
+  appName = 'Swagat'
 ): Promise<{ ok: boolean; message: string }> {
+  const cleanName = appName.trim() || 'Swagat';
   if (!user || !isWebPushSupported()) {
     return { ok: false, message: 'Chime played! Background push requires mobile browser login.' };
   }
@@ -302,7 +304,8 @@ export async function sendTestBackgroundPush(
     }
     await fsSavePushSubscription(user, role, payload);
     let result = await dispatchWebPush([payload], {
-      title: 'Swagat Test Alert',
+      appName: cleanName,
+      title: `${cleanName} Test Alert`,
       body: 'Background push connected. Set Chrome notification sound in Android Settings if quiet.',
       url: '/',
       tag: `swagat-test-${Date.now()}`,
@@ -316,7 +319,8 @@ export async function sendTestBackgroundPush(
         payload = renewedPayload;
         await fsSavePushSubscription(user, role, payload);
         result = await dispatchWebPush([payload], {
-          title: 'Swagat Test Alert',
+          appName: cleanName,
+          title: `${cleanName} Test Alert`,
           body: 'Background push re-synced. Set Chrome notification sound in Android Settings if quiet.',
           url: '/',
           tag: `swagat-test-${Date.now()}`,
@@ -348,7 +352,11 @@ export interface WalkInPushResult {
   error?: string;
 }
 
-export async function notifyHostsForWalkIn(visitor: VisitorRecord): Promise<WalkInPushResult> {
+export async function notifyHostsForWalkIn(
+  visitor: VisitorRecord,
+  appName = 'Swagat'
+): Promise<WalkInPushResult> {
+  const cleanName = appName.trim() || 'Swagat';
   const targetUids = Array.from(
     new Set(
       [visitor.hostUid || '', ...(Array.isArray(visitor.hostUids) ? visitor.hostUids : [])]
@@ -378,6 +386,7 @@ export async function notifyHostsForWalkIn(visitor: VisitorRecord): Promise<Walk
     };
   }
   const res = await dispatchWebPush(subs, {
+    appName: cleanName,
     title: `Guest at Main Gate — ${visitor.visitorName}`,
     body: `${visitor.visitorType} for ${visitor.destination}. Tap to Approve or Deny.`,
     url: '/',
@@ -395,12 +404,15 @@ export async function notifyHostsForWalkIn(visitor: VisitorRecord): Promise<Walk
 
 export async function notifyGuardsForDecision(
   visitor: VisitorRecord | undefined,
-  status: VisitorStatus
+  status: VisitorStatus,
+  appName = 'Swagat'
 ): Promise<void> {
   if (!visitor || (status !== 'APPROVED' && status !== 'DENIED')) return;
+  const cleanName = appName.trim() || 'Swagat';
   const subs = await fsGetPushSubscriptionsForGuards();
   if (subs.length === 0) return;
   await dispatchWebPush(subs, {
+    appName: cleanName,
     title:
       status === 'APPROVED'
         ? `Entry Approved — ${visitor.visitorName}`

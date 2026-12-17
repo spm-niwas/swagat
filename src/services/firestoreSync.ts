@@ -26,12 +26,14 @@ import { auth, db, googleProvider, handleFirestoreError, OperationType } from '.
 import type {
   AccessZone,
   AppStatePayload,
+  BrandingConfig,
   DirectoryEntry,
   GeofenceConfig,
   RoleType,
   VisitorRecord,
   VisitorStatus,
 } from '../types/swagat';
+import { DEFAULT_APP_NAME, normalizeAppName } from '../utils/branding';
 import {
   formatDirectoryLabel,
   formatTime,
@@ -515,7 +517,7 @@ export async function seedInitialFirestoreIfNeeded(user: User): Promise<void> {
       hostEmails: ['rahul.sharma@spmniwas.in'],
       createdByUid: user.uid,
       vehicleNumber: 'WB 06 K 8821',
-      passCode: '2050',
+      passCode: '****',
       status: 'PRE_APPROVED',
       timeLabel: formatTime(now - 300000),
     },
@@ -545,11 +547,36 @@ export async function seedInitialFirestoreIfNeeded(user: User): Promise<void> {
     });
   }
 
+  batch.set(doc(db, 'visitorSecrets', 'vis_2'), {
+    visitorId: 'vis_2',
+    passCode: '2050',
+    hostEmails: ['rahul.sharma@spmniwas.in'],
+    createdByUid: user.uid,
+    createdAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'passChecks', 'vis_2_2050'), {
+    visitorId: 'vis_2',
+    createdByUid: user.uid,
+    createdAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'otpLookups', 'pin_2050'), {
+    visitorId: 'vis_2',
+    createdByUid: user.uid,
+    createdAt: serverTimestamp(),
+  });
+
   batch.set(doc(db, 'settings', 'campus'), {
     enabled: false,
     lat: null,
     lng: null,
     radiusMeters: 100,
+    appName: DEFAULT_APP_NAME,
+    logoDataUrl: '',
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'settings', 'branding'), {
+    appName: DEFAULT_APP_NAME,
     logoDataUrl: '',
     updatedAt: serverTimestamp(),
   });
@@ -561,6 +588,26 @@ export async function seedInitialFirestoreIfNeeded(user: User): Promise<void> {
   }
 }
 
+export function subscribePublicBranding(
+  onBranding: (branding: BrandingConfig) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'settings', 'branding'),
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        onBranding({
+          appName: normalizeAppName(data.appName ? String(data.appName) : DEFAULT_APP_NAME),
+          logoDataUrl: String(data.logoDataUrl || ''),
+        });
+      }
+    },
+    () => {
+      // ignore offline or unconfigured branding doc errors on startup
+    }
+  );
+}
+
 export function subscribeFirestoreCampusState(
   user: User,
   resolved: ResolvedFirebaseUser,
@@ -568,6 +615,7 @@ export function subscribeFirestoreCampusState(
 ): Unsubscribe {
   const unsubs: Unsubscribe[] = [];
   const userEmail = (resolved.email || user.email || '').trim().toLowerCase();
+  let backfilledBranding = false;
 
   // 1. Settings
   unsubs.push(
@@ -576,6 +624,10 @@ export function subscribeFirestoreCampusState(
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
+          const nextBranding: BrandingConfig = {
+            appName: normalizeAppName(data.appName ? String(data.appName) : DEFAULT_APP_NAME),
+            logoDataUrl: String(data.logoDataUrl || ''),
+          };
           onState({
             geofence: {
               enabled: Boolean(data.enabled),
@@ -583,10 +635,32 @@ export function subscribeFirestoreCampusState(
               lng: typeof data.lng === 'number' ? data.lng : null,
               radiusMeters: typeof data.radiusMeters === 'number' ? data.radiusMeters : 100,
             },
-            branding: {
-              logoDataUrl: String(data.logoDataUrl || ''),
-            },
+            branding: nextBranding,
           });
+          if (resolved.isAdmin && !backfilledBranding) {
+            backfilledBranding = true;
+            getDoc(doc(db, 'settings', 'branding'))
+              .then((brandSnap) => {
+                const brandData = brandSnap.exists() ? brandSnap.data() : null;
+                const brandLogo = String(brandData?.logoDataUrl || '');
+                const brandName = normalizeAppName(
+                  brandData?.appName ? String(brandData.appName) : DEFAULT_APP_NAME
+                );
+                if (
+                  !brandSnap.exists() ||
+                  brandLogo !== nextBranding.logoDataUrl ||
+                  brandName !== nextBranding.appName
+                ) {
+                  return setDoc(doc(db, 'settings', 'branding'), {
+                    appName: nextBranding.appName,
+                    logoDataUrl: nextBranding.logoDataUrl,
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+                return undefined;
+              })
+              .catch(() => {});
+          }
         }
       },
       (err) => handleFirestoreError(err, OperationType.GET, 'settings/campus')
@@ -754,16 +828,46 @@ export function subscribeFirestoreCampusState(
     });
 
   if (resolved.isAdmin) {
+    let adminVisitors: VisitorRecord[] = [];
+    const adminSecrets = new Map<string, string>();
+    const emitAdminVisitors = () => {
+      const merged = adminVisitors
+        .map((v) => {
+          const secretPin = adminSecrets.get(v.id);
+          return secretPin && (v.passCode === '****' || !v.passCode)
+            ? { ...v, passCode: secretPin }
+            : v;
+        })
+        .sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
+      onState({ visitors: merged });
+    };
+
     unsubs.push(
       onSnapshot(
         collection(db, 'visitors'),
         (snap) => {
-          const list = mapVisitorDocs(snap.docs).sort(
-            (a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt)
-          );
-          onState({ visitors: list });
+          adminVisitors = mapVisitorDocs(snap.docs);
+          emitAdminVisitors();
         },
         (err) => handleFirestoreError(err, OperationType.LIST, 'visitors')
+      )
+    );
+    unsubs.push(
+      onSnapshot(
+        collection(db, 'visitorSecrets'),
+        (snap) => {
+          adminSecrets.clear();
+          for (const d of snap.docs) {
+            const data = d.data();
+            const vId = String(data.visitorId || d.id || '');
+            const pin = String(data.passCode || '').trim();
+            if (vId && pin) adminSecrets.set(vId, pin);
+          }
+          emitAdminVisitors();
+        },
+        () => {
+          // ignore if visitorSecrets is temporarily empty or unavailable
+        }
       )
     );
   } else {
@@ -772,10 +876,43 @@ export function subscribeFirestoreCampusState(
     let created: VisitorRecord[] = [];
     let unitHosted: VisitorRecord[] = [];
     let emailHosted: VisitorRecord[] = [];
+
+    let secretsHosted = new Map<string, string>();
+    let secretsCreated = new Map<string, string>();
+    let secretsUnitHosted = new Map<string, string>();
+    let secretsEmailHosted = new Map<string, string>();
+
+    const extractSecretMap = (docs: Array<{ id: string; data: () => Record<string, unknown> }>) => {
+      const map = new Map<string, string>();
+      for (const d of docs) {
+        const data = d.data();
+        const vId = String(data.visitorId || d.id || '');
+        const pin = String(data.passCode || '').trim();
+        if (vId && pin) map.set(vId, pin);
+      }
+      return map;
+    };
+
     const emitMerged = () => {
+      const mergedSecrets = new Map<string, string>();
+      for (const [k, val] of [
+        ...secretsHosted.entries(),
+        ...secretsCreated.entries(),
+        ...secretsUnitHosted.entries(),
+        ...secretsEmailHosted.entries(),
+      ]) {
+        mergedSecrets.set(k, val);
+      }
+
       const merged = new Map<string, VisitorRecord>();
       for (const v of [...guardJoinedList, ...hosted, ...created, ...unitHosted, ...emailHosted]) {
-        merged.set(v.id, v);
+        const secretPin = mergedSecrets.get(v.id);
+        merged.set(
+          v.id,
+          secretPin && (v.passCode === '****' || !v.passCode)
+            ? { ...v, passCode: secretPin }
+            : v
+        );
       }
       onState({
         visitors: Array.from(merged.values()).sort(
@@ -841,6 +978,50 @@ export function subscribeFirestoreCampusState(
           )
         );
       }
+
+      // Host-only secret PIN subscriptions (never attached for Guard-only accounts)
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'visitorSecrets'), where('hostUid', '==', user.uid)),
+          (snap) => {
+            secretsHosted = extractSecretMap(snap.docs);
+            emitMerged();
+          },
+          () => {}
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'visitorSecrets'), where('createdByUid', '==', user.uid)),
+          (snap) => {
+            secretsCreated = extractSecretMap(snap.docs);
+            emitMerged();
+          },
+          () => {}
+        )
+      );
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'visitorSecrets'), where('hostUids', 'array-contains', user.uid)),
+          (snap) => {
+            secretsUnitHosted = extractSecretMap(snap.docs);
+            emitMerged();
+          },
+          () => {}
+        )
+      );
+      if (userEmail) {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'visitorSecrets'), where('hostEmails', 'array-contains', userEmail)),
+            (snap) => {
+              secretsEmailHosted = extractSecretMap(snap.docs);
+              emitMerged();
+            },
+            () => {}
+          )
+        );
+      }
     }
   }
 
@@ -849,45 +1030,95 @@ export function subscribeFirestoreCampusState(
   };
 }
 
-export async function fsLookupPreApprovedByPassCode(code: string): Promise<VisitorRecord | null> {
+function mapSingleVisitorDoc(id: string, data: Record<string, unknown>, resolvedPassCode?: string): VisitorRecord {
+  const createdAtMs = toMillis(data.createdAt);
+  return {
+    id,
+    visitorName: String(data.visitorName || ''),
+    visitorPhone: String(data.visitorPhone || ''),
+    visitorType: String(data.visitorType || 'Personal Guest'),
+    zone: (data.zone === 'RESIDENTIAL' ? 'RESIDENTIAL' : 'OFFICE') as AccessZone,
+    destination: String(data.destination || ''),
+    hostPhone: data.hostPhone ? String(data.hostPhone) : '',
+    hostUid: data.hostUid ? String(data.hostUid) : '',
+    hostUids: Array.isArray(data.hostUids) ? data.hostUids.map(String) : undefined,
+    hostEmails: Array.isArray(data.hostEmails) ? data.hostEmails.map(String) : undefined,
+    createdByUid: data.createdByUid ? String(data.createdByUid) : '',
+    vehicleNumber: String(data.vehicleNumber || ''),
+    idProof: data.idProof ? String(data.idProof) : '',
+    ...(data.entrySource === 'WALK_IN' || data.entrySource === 'PRE_APPROVED'
+      ? { entrySource: data.entrySource as 'WALK_IN' | 'PRE_APPROVED' }
+      : {}),
+    passCode: resolvedPassCode || String(data.passCode || ''),
+    status: (data.status || 'PRE_APPROVED') as VisitorStatus,
+    createdAt: createdAtMs,
+    updatedAt: data.updatedAt ? toMillis(data.updatedAt) : createdAtMs,
+    timeLabel: formatTimeLabel(String(data.timeLabel || ''), createdAtMs),
+  };
+}
+
+export async function fsLookupPreApprovedByPassCode(
+  code: string,
+  targetVisitorId?: string
+): Promise<VisitorRecord | null> {
   const cleanCode = code.trim();
-  if (!cleanCode) return null;
+  if (!/^\d{4}$/.test(cleanCode)) return null;
+
   try {
+    if (targetVisitorId) {
+      const cleanVisitorId = targetVisitorId.trim();
+      if (!cleanVisitorId) return null;
+
+      const checkSnap = await getDoc(doc(db, 'passChecks', `${cleanVisitorId}_${cleanCode}`)).catch(
+        () => null
+      );
+      const visSnap = await getDoc(doc(db, 'visitors', cleanVisitorId)).catch(() => null);
+      if (!visSnap?.exists()) return null;
+
+      const data = visSnap.data() as Record<string, unknown>;
+      if (data.status !== 'PRE_APPROVED') return null;
+
+      if (checkSnap?.exists()) {
+        return mapSingleVisitorDoc(visSnap.id, data, cleanCode);
+      }
+      if (String(data.passCode || '').trim() === cleanCode) {
+        return mapSingleVisitorDoc(visSnap.id, data, cleanCode);
+      }
+      return null;
+    }
+
+    // Fast-track lookup without targetVisitorId: use non-listable otpLookups/pin_{code}
+    const lookupSnap = await getDoc(doc(db, 'otpLookups', `pin_${cleanCode}`)).catch(() => null);
+    if (lookupSnap?.exists()) {
+      const matchedVisitorId = String(lookupSnap.data()?.visitorId || '').trim();
+      if (matchedVisitorId) {
+        const [visSnap, checkSnap] = await Promise.all([
+          getDoc(doc(db, 'visitors', matchedVisitorId)).catch(() => null),
+          getDoc(doc(db, 'passChecks', `${matchedVisitorId}_${cleanCode}`)).catch(() => null),
+        ]);
+        if (visSnap?.exists()) {
+          const data = visSnap.data() as Record<string, unknown>;
+          if (
+            data.status === 'PRE_APPROVED' &&
+            (checkSnap?.exists() || String(data.passCode || '').trim() === cleanCode)
+          ) {
+            return mapSingleVisitorDoc(visSnap.id, data, cleanCode);
+          }
+        }
+      }
+    }
+
+    // Legacy fallback for any pre-migration PRE_APPROVED records that stored plaintext passCode
     const snap = await getDocs(
       query(collection(db, 'visitors'), where('status', '==', 'PRE_APPROVED'))
     );
     const matches = snap.docs
       .filter((d) => String(d.data().passCode || '').trim() === cleanCode)
-      .map((d) => {
-        const data = d.data();
-        return {
-          id: d.id,
-          visitorName: String(data.visitorName || ''),
-          visitorPhone: String(data.visitorPhone || ''),
-          visitorType: String(data.visitorType || 'Personal Guest'),
-          zone: (data.zone === 'RESIDENTIAL' ? 'RESIDENTIAL' : 'OFFICE') as AccessZone,
-          destination: String(data.destination || ''),
-          hostPhone: data.hostPhone ? String(data.hostPhone) : '',
-          hostUid: data.hostUid ? String(data.hostUid) : '',
-          hostUids: Array.isArray(data.hostUids) ? data.hostUids.map(String) : undefined,
-          hostEmails: Array.isArray(data.hostEmails) ? data.hostEmails.map(String) : undefined,
-          createdByUid: data.createdByUid ? String(data.createdByUid) : '',
-          vehicleNumber: String(data.vehicleNumber || ''),
-          idProof: data.idProof ? String(data.idProof) : '',
-          ...(data.entrySource === 'WALK_IN' || data.entrySource === 'PRE_APPROVED'
-            ? { entrySource: data.entrySource as 'WALK_IN' | 'PRE_APPROVED' }
-            : {}),
-          passCode: String(data.passCode || ''),
-          status: (data.status || 'PRE_APPROVED') as VisitorStatus,
-          createdAt: toMillis(data.createdAt),
-          updatedAt: data.updatedAt ? toMillis(data.updatedAt) : toMillis(data.createdAt),
-          timeLabel: formatTimeLabel(String(data.timeLabel || ''), toMillis(data.createdAt)),
-        } satisfies VisitorRecord;
-      })
+      .map((d) => mapSingleVisitorDoc(d.id, d.data() as Record<string, unknown>, cleanCode))
       .sort((a, b) => (b.updatedAt || b.createdAt) - (a.updatedAt || a.createdAt));
     return matches[0] || null;
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'visitors');
+    handleFirestoreError(err, OperationType.GET, 'passChecks');
   }
 }
 
@@ -911,7 +1142,13 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
       ? record.entrySource
       : undefined;
   const cleanHostUid = String(record.hostUid || '').trim().slice(0, 128);
-  const payload: Record<string, unknown> = {
+  const status = (record.status || 'PENDING') as VisitorStatus;
+  const initialDigits = String(record.passCode || '').replace(/\D/g, '').slice(0, 4);
+  let resolvedOtp = /^\d{4}$/.test(initialDigits)
+    ? initialDigits
+    : String(Math.floor(1000 + Math.random() * 9000));
+
+  const basePayload: Record<string, unknown> = {
     visitorName: String(record.visitorName).trim().slice(0, 100),
     visitorPhone: String(record.visitorPhone || 'Pre-Approved').trim().slice(0, 30),
     visitorType: String(record.visitorType || 'Personal Guest').trim().slice(0, 60),
@@ -923,53 +1160,105 @@ export async function fsCreateVisitor(record: Omit<VisitorRecord, 'id'>): Promis
     vehicleNumber: String(record.vehicleNumber || '').trim().toUpperCase().slice(0, 30),
     ...(cleanIdProof ? { idProof: cleanIdProof } : {}),
     ...(cleanEntrySource ? { entrySource: cleanEntrySource } : {}),
-    passCode: String(record.passCode || Math.floor(1000 + Math.random() * 9000)).slice(0, 8),
-    status: record.status || 'PENDING',
+    passCode: status === 'PRE_APPROVED' ? '****' : resolvedOtp,
+    status,
     timeLabel: formatTimeLabel(record.timeLabel, now).slice(0, 30),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
   if (hostUidsList && hostUidsList.length > 0) {
-    payload.hostUids = hostUidsList;
+    basePayload.hostUids = hostUidsList;
   }
   if (hostEmailsList && hostEmailsList.length > 0) {
-    payload.hostEmails = hostEmailsList;
+    basePayload.hostEmails = hostEmailsList;
   }
 
-  try {
-    await setDoc(doc(db, 'visitors', id), payload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `visitors/${id}`);
+  if (status === 'PRE_APPROVED') {
+    const MAX_ATTEMPTS = 6;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'visitors', id), basePayload);
+      batch.set(doc(db, 'visitorSecrets', id), {
+        visitorId: id,
+        passCode: resolvedOtp,
+        ...(cleanHostUid ? { hostUid: cleanHostUid } : {}),
+        ...(hostUidsList && hostUidsList.length > 0 ? { hostUids: hostUidsList } : {}),
+        ...(hostEmailsList && hostEmailsList.length > 0 ? { hostEmails: hostEmailsList } : {}),
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'passChecks', `${id}_${resolvedOtp}`), {
+        visitorId: id,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'otpLookups', `pin_${resolvedOtp}`), {
+        visitorId: id,
+        createdByUid: uid,
+        createdAt: serverTimestamp(),
+      });
+
+      try {
+        await batch.commit();
+        break;
+      } catch (err: unknown) {
+        const code = (err as { code?: string })?.code || '';
+        const msg = err instanceof Error ? err.message : '';
+        const isCollision =
+          code === 'permission-denied' || msg.includes('PERMISSION_DENIED') || msg.includes('Missing or insufficient permissions');
+        if (isCollision && attempt < MAX_ATTEMPTS - 1) {
+          resolvedOtp = String(Math.floor(1000 + Math.random() * 9000));
+          continue;
+        }
+        handleFirestoreError(err, OperationType.CREATE, `visitors/${id}`);
+      }
+    }
+  } else {
+    try {
+      await setDoc(doc(db, 'visitors', id), basePayload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `visitors/${id}`);
+    }
   }
+
   return {
     id,
-    visitorName: String(payload.visitorName),
-    visitorPhone: String(payload.visitorPhone),
-    visitorType: String(payload.visitorType),
-    zone: payload.zone as AccessZone,
-    destination: String(payload.destination),
-    hostPhone: String(payload.hostPhone),
+    visitorName: String(basePayload.visitorName),
+    visitorPhone: String(basePayload.visitorPhone),
+    visitorType: String(basePayload.visitorType),
+    zone: basePayload.zone as AccessZone,
+    destination: String(basePayload.destination),
+    hostPhone: String(basePayload.hostPhone),
     hostUid: cleanHostUid,
     hostUids: hostUidsList,
     hostEmails: hostEmailsList,
     createdByUid: uid,
-    vehicleNumber: String(payload.vehicleNumber),
+    vehicleNumber: String(basePayload.vehicleNumber),
     ...(cleanIdProof ? { idProof: cleanIdProof } : {}),
     ...(cleanEntrySource ? { entrySource: cleanEntrySource } : {}),
-    passCode: String(payload.passCode),
-    status: payload.status as VisitorStatus,
+    passCode: resolvedOtp,
+    status,
     createdAt: now,
     updatedAt: now,
-    timeLabel: String(payload.timeLabel),
+    timeLabel: String(basePayload.timeLabel),
   };
 }
 
-export async function fsUpdateVisitorStatus(id: string, status: VisitorStatus): Promise<void> {
+export async function fsUpdateVisitorStatus(
+  id: string,
+  status: VisitorStatus,
+  verifiedPassCode?: string
+): Promise<void> {
+  const cleanCode = verifiedPassCode ? verifiedPassCode.trim() : '';
+  const patch: Record<string, unknown> = {
+    status,
+    updatedAt: serverTimestamp(),
+  };
+  if (status === 'APPROVED' && /^\d{4}$/.test(cleanCode)) {
+    patch.passCode = cleanCode;
+  }
   try {
-    await updateDoc(doc(db, 'visitors', id), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
+    await updateDoc(doc(db, 'visitors', id), patch);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `visitors/${id}`);
   }
@@ -979,11 +1268,12 @@ export async function fsDeleteVisitors(ids: string[]): Promise<void> {
   const uniqueIds = Array.from(new Set(ids.map((id) => String(id || '').trim()).filter(Boolean)));
   if (uniqueIds.length === 0) return;
 
-  const CHUNK_SIZE = 400;
+  const CHUNK_SIZE = 200;
   for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
     const batch = writeBatch(db);
     for (const id of uniqueIds.slice(i, i + CHUNK_SIZE)) {
       batch.delete(doc(db, 'visitors', id));
+      batch.delete(doc(db, 'visitorSecrets', id));
     }
     try {
       await batch.commit();
@@ -1386,23 +1676,35 @@ export async function fsDeleteHousingUnit(unit: string): Promise<void> {
 
 export async function fsUpdateCampusSettings(
   currentGeofence: GeofenceConfig,
-  currentLogo: string,
-  patch: { geofence?: GeofenceConfig; logoDataUrl?: string }
+  currentBranding: BrandingConfig,
+  patch: { geofence?: GeofenceConfig; logoDataUrl?: string; appName?: string }
 ): Promise<void> {
   const nextGeo = patch.geofence || currentGeofence;
-  const nextLogo = patch.logoDataUrl !== undefined ? patch.logoDataUrl : currentLogo;
+  const nextLogo =
+    patch.logoDataUrl !== undefined ? patch.logoDataUrl : currentBranding.logoDataUrl;
+  const nextAppName = normalizeAppName(
+    patch.appName !== undefined ? patch.appName : currentBranding.appName
+  );
   if (nextLogo.length > 500000) {
     throw new Error('Logo image is too large (max ~350KB).');
   }
   try {
-    await setDoc(doc(db, 'settings', 'campus'), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'settings', 'campus'), {
       enabled: Boolean(nextGeo.enabled),
       lat: typeof nextGeo.lat === 'number' ? nextGeo.lat : null,
       lng: typeof nextGeo.lng === 'number' ? nextGeo.lng : null,
       radiusMeters: clampRadius(nextGeo.radiusMeters),
+      appName: nextAppName,
       logoDataUrl: nextLogo,
       updatedAt: serverTimestamp(),
     });
+    batch.set(doc(db, 'settings', 'branding'), {
+      appName: nextAppName,
+      logoDataUrl: nextLogo,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'settings/campus');
   }
@@ -1416,6 +1718,9 @@ export async function fsDeleteAllTestData(currentSuperAdminUid?: string): Promis
 
   const collectionsToWipe = [
     'visitors',
+    'visitorSecrets',
+    'passChecks',
+    'otpLookups',
     'directory',
     'destinations',
     'housingUnits',
@@ -1453,16 +1758,24 @@ export async function fsDeleteAllTestData(currentSuperAdminUid?: string): Promis
     }
   }
 
-  // Keep settings/campus present with clean defaults so seedInitialFirestoreIfNeeded does not re-seed demo data
+  // Keep settings/campus & settings/branding present with clean defaults so demo data is not re-seeded
   try {
-    await setDoc(doc(db, 'settings', 'campus'), {
+    const resetBatch = writeBatch(db);
+    resetBatch.set(doc(db, 'settings', 'campus'), {
       enabled: false,
       lat: null,
       lng: null,
       radiusMeters: 100,
+      appName: DEFAULT_APP_NAME,
       logoDataUrl: '',
       updatedAt: serverTimestamp(),
     });
+    resetBatch.set(doc(db, 'settings', 'branding'), {
+      appName: DEFAULT_APP_NAME,
+      logoDataUrl: '',
+      updatedAt: serverTimestamp(),
+    });
+    await resetBatch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'settings/campus');
   }

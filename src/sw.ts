@@ -70,6 +70,7 @@ const sw = self as unknown as SwGlobalScope;
 // so cold-started Service Workers (app closed & screen off) never miss incoming Web Push events.
 sw.addEventListener('push', (event: SwPushEvent) => {
   const payload: {
+    appName?: string;
     title: string;
     body: string;
     url: string;
@@ -77,6 +78,7 @@ sw.addEventListener('push', (event: SwPushEvent) => {
     requireInteraction: boolean;
     timestamp?: number;
   } = {
+    appName: 'Swagat',
     title: 'Swagat Gate Alert',
     body: 'New activity at SPM NIWAS Main Gate.',
     url: '/',
@@ -100,7 +102,8 @@ sw.addEventListener('push', (event: SwPushEvent) => {
     }
   }
 
-  const title = String(payload.title || 'Swagat Gate Alert');
+  const appName = String(payload.appName || 'Swagat').trim() || 'Swagat';
+  const title = String(payload.title || `${appName} Gate Alert`);
   const options: SwNotificationOptions = {
     body: String(payload.body || 'New activity at SPM NIWAS Main Gate.'),
     icon: '/pwa-192x192.png',
@@ -111,7 +114,7 @@ sw.addEventListener('push', (event: SwPushEvent) => {
     vibrate: [400, 150, 400, 150, 600],
     silent: false,
     timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
-    actions: [{ action: 'open', title: 'Open Swagat' }],
+    actions: [{ action: 'open', title: `Open ${appName}`.slice(0, 24) }],
     data: {
       url: String(payload.url || '/'),
     },

@@ -20,6 +20,7 @@ import {
   isValidIndianMobile,
   normalizeIndianMobile,
 } from '../utils/formatters';
+import { normalizeAppName } from '../utils/branding';
 import {
   copyQrPassImage,
   generateQrDataUrl,
@@ -30,9 +31,11 @@ import {
 /* 1. Digital Zone Pass Modal */
 export const PassModal: React.FC<{
   visitor: VisitorRecord | null;
+  appName?: string;
   logoDataUrl?: string;
   onClose: () => void;
-}> = ({ visitor, logoDataUrl, onClose }) => {
+}> = ({ visitor, appName = 'Swagat', logoDataUrl, onClose }) => {
+  const cleanAppName = normalizeAppName(appName);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   useEffect(() => {
@@ -46,6 +49,7 @@ export const PassModal: React.FC<{
       guestName: visitor.visitorName,
       destination: visitor.destination,
       zone: visitor.zone,
+      appName: cleanAppName,
     })
       .then((url) => {
         if (active) setQrDataUrl(url);
@@ -56,7 +60,7 @@ export const PassModal: React.FC<{
     return () => {
       active = false;
     };
-  }, [visitor]);
+  }, [visitor, cleanAppName]);
 
   if (!visitor) return null;
   const isOffice = visitor.zone === 'OFFICE';
@@ -79,12 +83,12 @@ export const PassModal: React.FC<{
           {logoDataUrl && (
             <img
               src={logoDataUrl}
-              alt="SPM NIWAS"
+              alt={cleanAppName}
               className="w-9 h-9 rounded-xl bg-white/95 object-contain p-1 mx-auto mb-2 shadow-sm"
             />
           )}
           <p className="text-sm font-bold uppercase tracking-widest opacity-90">
-            Authorized Zone Pass
+            {cleanAppName} · Authorized Pass
           </p>
           <h3 className="text-lg font-extrabold mt-0.5">
             {isOffice ? 'CORPORATE OFFICE' : 'RESIDENTIAL WING'}
@@ -271,10 +275,12 @@ export const GuardGpsModal: React.FC<{
 /* 5. Share Google Access Invite Modal */
 export const ShareInviteModal: React.FC<{
   payload: { name: string; email: string; phone?: string; message: string } | null;
+  appName?: string;
   onClose: () => void;
   onCopy: () => void;
-}> = ({ payload, onClose, onCopy }) => {
+}> = ({ payload, appName = 'Swagat', onClose, onCopy }) => {
   if (!payload) return null;
+  const cleanAppName = normalizeAppName(appName);
   const cleanPhone = normalizeIndianMobile(payload.phone || '');
   const waUrl = isValidIndianMobile(cleanPhone)
     ? `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(payload.message)}`
@@ -285,7 +291,7 @@ export const ShareInviteModal: React.FC<{
       <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-2xl space-y-3.5">
         <div className="flex items-center justify-between">
           <h3 className="font-bold text-slate-900 dark:text-slate-100 text-lg">
-            Swagat Access Ready
+            {cleanAppName} Access Ready
           </h3>
           <button
             type="button"
@@ -337,13 +343,15 @@ export const QrPassShareModal: React.FC<{
     phone?: string;
     inviteText: string;
   } | null;
+  appName?: string;
   onClose: () => void;
   onShowToast: (msg: string) => void;
-}> = ({ payload, onClose, onShowToast }) => {
+}> = ({ payload, appName = 'Swagat', onClose, onShowToast }) => {
   const [sharing, setSharing] = useState(false);
 
   if (!payload) return null;
 
+  const cleanAppName = normalizeAppName(appName);
   const cleanPhone = normalizeIndianMobile(payload.phone || '');
   const waUrl = isValidIndianMobile(cleanPhone)
     ? `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(payload.inviteText)}`
@@ -352,7 +360,7 @@ export const QrPassShareModal: React.FC<{
   const handleShareImage = async () => {
     setSharing(true);
     try {
-      const result = await shareQrPassImage(payload.card, payload.inviteText);
+      const result = await shareQrPassImage(payload.card, payload.inviteText, cleanAppName);
       if (result === 'shared') {
         onShowToast('QR Pass image shared!');
       } else if (result === 'copied_and_downloaded') {

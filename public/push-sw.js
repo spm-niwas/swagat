@@ -2,6 +2,7 @@
 
 self.addEventListener('push', (event) => {
   let payload = {
+    appName: 'Swagat',
     title: 'Swagat Gate Alert',
     body: 'New activity at SPM NIWAS Main Gate.',
     url: '/',
@@ -26,6 +27,7 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const appName = String(payload.appName || 'Swagat').trim() || 'Swagat';
   const fallbackTag = 'swagat-gate-' + Date.now();
   const options = {
     body: String(payload.body || ''),
@@ -37,7 +39,7 @@ self.addEventListener('push', (event) => {
     vibrate: [300, 150, 300, 150, 450],
     silent: false,
     timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
-    actions: [{ action: 'open', title: 'Open Swagat' }],
+    actions: [{ action: 'open', title: ('Open ' + appName).slice(0, 24) }],
     data: {
       url: String(payload.url || '/'),
     },
@@ -45,7 +47,7 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     (async () => {
-      await self.registration.showNotification(String(payload.title || 'Swagat Gate Alert'), options);
+      await self.registration.showNotification(String(payload.title || (appName + ' Gate Alert')), options);
       const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of clientList) {
         try {

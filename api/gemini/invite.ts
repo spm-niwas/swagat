@@ -2,7 +2,7 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 interface VercelReq {
   method?: string;
-  body?: { guestName?: string; destination?: string; otp?: string; note?: string };
+  body?: { guestName?: string; destination?: string; otp?: string; note?: string; appName?: string };
 }
 
 interface VercelRes {
@@ -60,7 +60,8 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       res.status(500).json({ error: 'GEMINI_API_KEY is not configured.' });
       return;
     }
-    const { guestName, destination, otp, note } = req.body || {};
+    const { guestName, destination, otp, note, appName } = req.body || {};
+    const cleanAppName = String(appName || 'Swagat').trim().slice(0, 60) || 'Swagat';
     const ai = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -69,7 +70,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
         },
       },
     });
-    const contents = `Write a warm, polite 2-sentence WhatsApp gate pass invitation for ${guestName || 'Guest'} visiting ${destination || 'SPM NIWAS'} at SPM NIWAS. Gate OTP is *${otp || '0000'}*. ${note ? 'Additional note: ' + note : ''}`;
+    const contents = `Write a warm, polite 2-sentence WhatsApp gate pass invitation via ${cleanAppName} for ${guestName || 'Guest'} visiting ${destination || 'SPM NIWAS'} at SPM NIWAS. Gate OTP is *${otp || '0000'}*. ${note ? 'Additional note: ' + note : ''}`;
 
     const attempts = [
       { model: 'gemini-4-hydrogen', delayMs: 0, timeoutMs: 4200, useLowThinking: true },

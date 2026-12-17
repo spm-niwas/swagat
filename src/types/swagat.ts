@@ -53,6 +53,7 @@ export interface GeofenceConfig {
 }
 
 export interface BrandingConfig {
+  appName: string;
   logoDataUrl: string;
 }
 

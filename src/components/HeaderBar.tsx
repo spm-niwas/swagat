@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Moon, Power, Settings, Smartphone, Sun } from 'lucide-react';
 import type { DirectoryEntry, RoleType, UserSession } from '../types/swagat';
+import { getAppInitial, normalizeAppName } from '../utils/branding';
 import { displayIndianMobile, extractUnitName, isSameDirectoryUser } from '../utils/formatters';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -8,6 +9,7 @@ interface HeaderBarProps {
   session: UserSession | null;
   currentRole: RoleType;
   directory: DirectoryEntry[];
+  appName: string;
   logoDataUrl: string;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -19,6 +21,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   session,
   currentRole,
   directory,
+  appName,
   logoDataUrl,
   theme,
   onToggleTheme,
@@ -112,6 +115,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     Boolean(session?.availableRoles?.includes('host'));
 
   const isDark = theme === 'dark';
+  const cleanAppName = normalizeAppName(appName);
+  const appInitial = getAppInitial(cleanAppName);
 
   return (
     <header className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 px-4 py-3 shrink-0 z-30 border-b border-slate-200 dark:border-slate-800 relative transition-colors duration-200">
@@ -119,14 +124,20 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 flex items-center justify-center overflow-hidden shrink-0">
             {logoDataUrl ? (
-              <img src={logoDataUrl} alt="SPM NIWAS Logo" className="w-full h-full object-contain p-1 bg-white" />
+              <img
+                src={logoDataUrl}
+                alt={`${cleanAppName} Logo`}
+                className="w-full h-full object-contain p-1 bg-white"
+              />
             ) : (
-              <span className="font-swagat text-lg font-black text-blue-600 dark:text-blue-400">S</span>
+              <span className="font-swagat text-lg font-black text-blue-600 dark:text-blue-400">
+                {appInitial}
+              </span>
             )}
           </div>
           <div className="min-w-0">
             <h1 className="font-swagat text-lg font-black text-slate-900 dark:text-slate-50 tracking-wider truncate whitespace-nowrap leading-tight">
-              Swagat
+              {cleanAppName}
             </h1>
             <p className="text-sm font-medium text-slate-500 dark:text-slate-400 truncate leading-tight">
               Guest Welcome App
@@ -146,7 +157,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             </button>
           )}
 
-          <PWAInstallButton />
+          <PWAInstallButton appName={cleanAppName} />
 
           <button
             type="button"

@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { Download, Share, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { normalizeAppName } from '../utils/branding';
 
-export const PWAInstallButton: React.FC = () => {
+interface PWAInstallButtonProps {
+  appName?: string;
+}
+
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ appName = 'Swagat' }) => {
   const { canInstall, isInstalled, isIOS, promptInstall } = usePWAInstall();
   const [iosHelpOpen, setIosHelpOpen] = useState(false);
+  const cleanName = normalizeAppName(appName);
 
   if (isInstalled || (!canInstall && !isIOS)) return null;
 
@@ -21,8 +27,8 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={handleClick}
-        aria-label="Install Swagat App"
-        title="Install App on Phone"
+        aria-label={`Install ${cleanName} App`}
+        title={`Install ${cleanName} on Phone`}
         className="inline-flex items-center gap-1 min-h-[40px] px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold shadow-xs transition whitespace-nowrap"
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
