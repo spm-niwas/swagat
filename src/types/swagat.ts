@@ -42,6 +42,8 @@ export interface VisitorRecord {
   status: VisitorStatus;
   createdAt: number;
   updatedAt?: number;
+  checkedInAt?: number;
+  checkedOutAt?: number;
   timeLabel: string;
 }
 

@@ -352,10 +352,6 @@ export const QrPassShareModal: React.FC<{
   if (!payload) return null;
 
   const cleanAppName = normalizeAppName(appName);
-  const cleanPhone = normalizeIndianMobile(payload.phone || '');
-  const waUrl = isValidIndianMobile(cleanPhone)
-    ? `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(payload.inviteText)}`
-    : `https://wa.me/?text=${encodeURIComponent(payload.inviteText)}`;
 
   const handleShareImage = async () => {
     setSharing(true);
@@ -364,9 +360,9 @@ export const QrPassShareModal: React.FC<{
       if (result === 'shared') {
         onShowToast('QR Pass image shared!');
       } else if (result === 'copied_and_downloaded') {
-        onShowToast('QR Pass downloaded & copied — attach or paste into WhatsApp!');
+        onShowToast('QR Pass downloaded & copied — ready to share!');
       } else if (result === 'downloaded') {
-        onShowToast('QR Pass PNG downloaded — attach in WhatsApp!');
+        onShowToast('QR Pass PNG downloaded — ready to share!');
       }
     } finally {
       setSharing(false);
@@ -377,7 +373,7 @@ export const QrPassShareModal: React.FC<{
     const ok = await copyQrPassImage(payload.card);
     onShowToast(
       ok
-        ? 'QR Pass image copied! Paste it directly in WhatsApp.'
+        ? 'QR Pass image copied!'
         : 'Clipboard image copy unavailable here — use Download PNG.'
     );
   };
@@ -418,7 +414,7 @@ export const QrPassShareModal: React.FC<{
             className="w-full min-h-[46px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition"
           >
             <Share2 className="w-4 h-4" />
-            <span>{sharing ? 'Preparing Image...' : 'Share QR Image on WhatsApp'}</span>
+            <span>{sharing ? 'Preparing Image...' : 'Share QR Image'}</span>
           </button>
 
           <div className="grid grid-cols-2 gap-2">
@@ -440,16 +436,6 @@ export const QrPassShareModal: React.FC<{
               <span>Copy Image</span>
             </button>
           </div>
-
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full min-h-[44px] bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/70 font-bold text-sm py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>Open WhatsApp Chat</span>
-          </a>
         </div>
       </div>
     </div>

@@ -542,6 +542,7 @@ export async function seedInitialFirestoreIfNeeded(user: User): Promise<void> {
     const { id, ...rest } = v;
     batch.set(doc(db, 'visitors', id), {
       ...rest,
+      ...(rest.status === 'APPROVED' ? { checkedInAt: serverTimestamp() } : {}),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -823,6 +824,8 @@ export function subscribeFirestoreCampusState(
         status: (data.status || 'PENDING') as VisitorStatus,
         createdAt: createdAtMs,
         updatedAt: data.updatedAt ? toMillis(data.updatedAt) : createdAtMs,
+        ...(data.checkedInAt ? { checkedInAt: toMillis(data.checkedInAt) } : {}),
+        ...(data.checkedOutAt ? { checkedOutAt: toMillis(data.checkedOutAt) } : {}),
         timeLabel: formatTimeLabel(String(data.timeLabel || ''), createdAtMs),
       };
     });
@@ -1053,6 +1056,8 @@ function mapSingleVisitorDoc(id: string, data: Record<string, unknown>, resolved
     status: (data.status || 'PRE_APPROVED') as VisitorStatus,
     createdAt: createdAtMs,
     updatedAt: data.updatedAt ? toMillis(data.updatedAt) : createdAtMs,
+    ...(data.checkedInAt ? { checkedInAt: toMillis(data.checkedInAt) } : {}),
+    ...(data.checkedOutAt ? { checkedOutAt: toMillis(data.checkedOutAt) } : {}),
     timeLabel: formatTimeLabel(String(data.timeLabel || ''), createdAtMs),
   };
 }
@@ -1254,8 +1259,13 @@ export async function fsUpdateVisitorStatus(
     status,
     updatedAt: serverTimestamp(),
   };
-  if (status === 'APPROVED' && /^\d{4}$/.test(cleanCode)) {
-    patch.passCode = cleanCode;
+  if (status === 'APPROVED') {
+    patch.checkedInAt = serverTimestamp();
+    if (/^\d{4}$/.test(cleanCode)) {
+      patch.passCode = cleanCode;
+    }
+  } else if (status === 'CHECKED_OUT') {
+    patch.checkedOutAt = serverTimestamp();
   }
   try {
     await updateDoc(doc(db, 'visitors', id), patch);

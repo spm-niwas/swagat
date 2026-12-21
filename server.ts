@@ -48,6 +48,8 @@ interface VisitorRecord {
   status: 'PENDING' | 'PRE_APPROVED' | 'APPROVED' | 'DENIED' | 'CHECKED_OUT';
   createdAt: number;
   updatedAt?: number;
+  checkedInAt?: number;
+  checkedOutAt?: number;
   timeLabel: string;
 }
 
@@ -134,6 +136,7 @@ function createSeedDatabase(): DatabaseSchema {
         passCode: '5140',
         status: 'APPROVED',
         createdAt: now - 900000,
+        checkedInAt: now - 900000,
         timeLabel: formatTime(now - 900000),
       },
     ],
@@ -468,7 +471,16 @@ async function startServer() {
       }
     }
     if (status) {
-      dbState.visitors[idx] = { ...existing, status, updatedAt: Date.now() };
+      const now = Date.now();
+      dbState.visitors[idx] = {
+        ...existing,
+        status,
+        ...(status === 'APPROVED' && existing.status !== 'APPROVED'
+          ? { checkedInAt: now }
+          : {}),
+        ...(status === 'CHECKED_OUT' ? { checkedOutAt: now } : {}),
+        updatedAt: now,
+      };
       persistAndBroadcast();
     }
     res.json(dbState.visitors[idx]);

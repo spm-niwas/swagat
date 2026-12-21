@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   ClipboardList,
   Home,
+  LogIn,
+  LogOut,
   QrCode,
   Search,
   X,
@@ -16,6 +18,7 @@ import type { AccessZone, DirectoryEntry, VisitorRecord, VisitorStatus } from '.
 import {
   buildCategoryOptions,
   displayIndianMobile,
+  formatDateShort,
   formatDirectoryLabel,
   formatTime,
   formatTimeLabel,
@@ -400,6 +403,16 @@ export const GuardView: React.FC<GuardViewProps> = ({
                 CHECKED_OUT: { text: 'Checked Out', cls: 'text-slate-500 dark:text-slate-400' },
               };
               const st = statusLabelMap[v.status];
+              const checkInTs =
+                v.checkedInAt ??
+                (v.status === 'APPROVED'
+                  ? v.updatedAt || v.createdAt
+                  : v.status === 'CHECKED_OUT'
+                    ? v.createdAt
+                    : null);
+              const checkOutTs =
+                v.checkedOutAt ??
+                (v.status === 'CHECKED_OUT' ? v.updatedAt || v.createdAt : null);
 
               return (
                 <div
@@ -418,15 +431,13 @@ export const GuardView: React.FC<GuardViewProps> = ({
                         >
                           {isOffice ? 'Office' : 'Residential'}
                         </span>
-                        <span> · </span>
-                        <span className="font-mono-tabular">
-                          {formatTimeLabel(v.timeLabel, v.createdAt)}
-                        </span>
-                        {v.updatedAt && v.createdAt && v.updatedAt - v.createdAt >= 60000 && (
-                          <span className="font-mono-tabular">
-                            {' '}
-                            · Updated {formatTime(v.updatedAt)}
-                          </span>
+                        {!checkInTs && !checkOutTs && (
+                          <>
+                            <span> · </span>
+                            <span className="font-mono-tabular">
+                              {formatDateShort(v.createdAt)} · {formatTimeLabel(v.timeLabel, v.createdAt)}
+                            </span>
+                          </>
                         )}
                       </p>
                       <h4 className="font-bold text-slate-900 dark:text-slate-100 text-lg mt-0.5">
@@ -452,6 +463,61 @@ export const GuardView: React.FC<GuardViewProps> = ({
                     <span className={`text-sm font-bold shrink-0 font-mono-tabular ${st.cls}`}>
                       {st.text}
                     </span>
+                  </div>
+
+                  {/* Two-sided Check-In / Check-Out Date & Time */}
+                  <div className="grid grid-cols-2 divide-x divide-slate-200 dark:divide-slate-700 bg-slate-50 dark:bg-slate-800/70 rounded-xl border border-slate-200/80 dark:border-slate-700/80 mt-3 overflow-hidden">
+                    <div className="px-3 py-2.5 min-w-0">
+                      <p className="flex items-center gap-1.5 text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                        <LogIn className="w-3.5 h-3.5 shrink-0" />
+                        <span>Check-In</span>
+                      </p>
+                      {checkInTs ? (
+                        <>
+                          <p className="text-sm font-bold font-mono-tabular text-slate-900 dark:text-slate-100 mt-1">
+                            {formatTime(checkInTs)}
+                          </p>
+                          <p className="text-sm font-mono-tabular text-slate-500 dark:text-slate-400">
+                            {formatDateShort(checkInTs)}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-sm font-bold font-mono-tabular text-slate-400 dark:text-slate-500 mt-1">
+                            —
+                          </p>
+                          <p className="text-sm text-slate-400 dark:text-slate-500">
+                            {v.status === 'DENIED' ? 'Denied' : 'Pending'}
+                          </p>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="px-3 py-2.5 min-w-0 text-right">
+                      <p className="flex items-center justify-end gap-1.5 text-sm font-bold text-slate-600 dark:text-slate-300">
+                        <span>Check-Out</span>
+                        <LogOut className="w-3.5 h-3.5 shrink-0" />
+                      </p>
+                      {checkOutTs ? (
+                        <>
+                          <p className="text-sm font-bold font-mono-tabular text-slate-900 dark:text-slate-100 mt-1">
+                            {formatTime(checkOutTs)}
+                          </p>
+                          <p className="text-sm font-mono-tabular text-slate-500 dark:text-slate-400">
+                            {formatDateShort(checkOutTs)}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-sm font-bold font-mono-tabular text-slate-400 dark:text-slate-500 mt-1">
+                            —
+                          </p>
+                          <p className="text-sm text-slate-400 dark:text-slate-500">
+                            {v.status === 'APPROVED' ? 'Inside' : 'Not out'}
+                          </p>
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   {v.status === 'APPROVED' && (

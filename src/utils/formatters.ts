@@ -185,14 +185,19 @@ export function formatTimeLabel(rawLabel?: string, fallbackTs?: number): string 
   return trimmed;
 }
 
-export function formatDateTime(ts: number): string {
+export function formatDateShort(ts: number): string {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return '';
-  const datePart = d.toLocaleDateString('en-IN', {
+  return d.toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
+}
+
+export function formatDateTime(ts: number): string {
+  const datePart = formatDateShort(ts);
+  if (!datePart) return '';
   const timePart = formatTime(ts);
   return `${datePart} · ${timePart}`;
 }

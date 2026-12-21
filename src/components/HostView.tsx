@@ -9,13 +9,11 @@ import {
   Download,
   History,
   Home,
-  Maximize2,
   Phone,
   QrCode,
   RefreshCw,
   Send,
   Share2,
-  Sparkles,
   Sun,
   Trash2,
   Users,
@@ -49,11 +47,9 @@ import {
   unlockSharedAudioContext,
   validateGoogleEmail,
 } from '../utils/formatters';
-import { draftAiInviteApi } from '../services/api';
 import {
   copyQrPassImage,
   generateMobileQrPassCard,
-  openWhatsAppChatLink,
   shareQrPassImage,
   type GeneratedQrPassCard,
 } from '../utils/qrPassCard';
@@ -115,11 +111,9 @@ export const HostView: React.FC<HostViewProps> = ({
   const [preApproveZone, setPreApproveZone] = useState<AccessZone>('RESIDENTIAL');
   const [selectedResLabel, setSelectedResLabel] = useState('');
   const [guestNote, setGuestNote] = useState('');
-  const [generatedOtp, setGeneratedOtp] = useState('');
   const [lastGuestName, setLastGuestName] = useState('');
   const [lastGuestPhone, setLastGuestPhone] = useState('');
   const [inviteText, setInviteText] = useState('');
-  const [draftingInvite, setDraftingInvite] = useState(false);
   const [qrPassCard, setQrPassCard] = useState<GeneratedQrPassCard | null>(null);
   const [generatingQrCard, setGeneratingQrCard] = useState(false);
   const [sharingQr, setSharingQr] = useState(false);
@@ -442,7 +436,6 @@ export const HostView: React.FC<HostViewProps> = ({
     const targetPhone = isValidIndianMobile(cleanPhone) ? cleanPhone : '';
     const defaultInvite = `Namaste ${name}! Your ${cleanAppName} gate pass for ${destination} at SPM NIWAS is ready. Show OTP *${confirmedOtp}* or the attached QR Pass at the Main Gate for instant entry.`;
 
-    setGeneratedOtp(confirmedOtp);
     setLastGuestName(name);
     setLastGuestPhone(targetPhone);
     setInviteText(defaultInvite);
@@ -464,19 +457,7 @@ export const HostView: React.FC<HostViewProps> = ({
         appName: cleanAppName,
       });
       setQrPassCard(card);
-      const shareResult = await shareQrPassImage(card, defaultInvite, cleanAppName);
-      if (shareResult === 'shared') {
-        onShowToast(`Pass ${confirmedOtp} generated — QR photo ready in WhatsApp!`);
-      } else if (shareResult === 'cancelled') {
-        onShowToast(`Pass ${confirmedOtp} generated for ${name}.`);
-      } else {
-        openWhatsAppChatLink(targetPhone, defaultInvite);
-        onShowToast(
-          shareResult === 'copied_and_downloaded'
-            ? `Pass ${confirmedOtp} ready — QR photo copied & downloaded. Paste/attach in WhatsApp!`
-            : `Pass ${confirmedOtp} ready — QR photo downloaded. Attach it in WhatsApp!`
-        );
-      }
+      onShowToast(`QR Pass ready for ${name}!`);
     } catch {
       onShowToast('Could not render mobile QR pass image.');
     } finally {
@@ -492,9 +473,9 @@ export const HostView: React.FC<HostViewProps> = ({
       if (result === 'shared') {
         onShowToast('QR Pass image shared!');
       } else if (result === 'copied_and_downloaded') {
-        onShowToast('QR Pass downloaded & copied — attach or paste into WhatsApp!');
+        onShowToast('QR Pass downloaded & copied — ready to share!');
       } else if (result === 'downloaded') {
-        onShowToast('QR Pass PNG downloaded — attach in WhatsApp!');
+        onShowToast('QR Pass PNG downloaded — ready to share!');
       }
     } finally {
       setSharingQr(false);
@@ -506,7 +487,7 @@ export const HostView: React.FC<HostViewProps> = ({
     const ok = await copyQrPassImage(qrPassCard);
     onShowToast(
       ok
-        ? 'QR Pass image copied! Paste it directly in WhatsApp.'
+        ? 'QR Pass image copied!'
         : 'Clipboard image copy unavailable here — use Download PNG.'
     );
   };
@@ -537,38 +518,6 @@ export const HostView: React.FC<HostViewProps> = ({
       onShowToast('Could not generate QR pass image.');
     } finally {
       setLoadingHistoryPassId(null);
-    }
-  };
-
-  const handleDraftAiInvite = async () => {
-    setDraftingInvite(true);
-    const { destination } = getSelectedDestination();
-    try {
-      const res = await draftAiInviteApi({
-        guestName: guestName.trim() || lastGuestName || 'Guest',
-        destination,
-        otp: generatedOtp || '0000',
-        note: guestNote.trim(),
-        appName: cleanAppName,
-      });
-      if (res.text) {
-        setInviteText(res.text);
-        onShowToast('Gemini drafted your invite!');
-      }
-    } catch (err) {
-      onShowToast(err instanceof Error ? err.message : 'Could not draft invite with AI.');
-    } finally {
-      setDraftingInvite(false);
-    }
-  };
-
-  const handleCopyInvite = async () => {
-    if (!inviteText.trim()) return;
-    try {
-      await navigator.clipboard.writeText(inviteText);
-      onShowToast('Invite message copied!');
-    } catch {
-      onShowToast('Copy failed — please copy manually.');
     }
   };
 
@@ -948,10 +897,6 @@ export const HostView: React.FC<HostViewProps> = ({
       </section>
     );
   }
-
-  const waGuestUrl = lastGuestPhone
-    ? `https://wa.me/91${lastGuestPhone}?text=${encodeURIComponent(inviteText.trim())}`
-    : `https://wa.me/?text=${encodeURIComponent(inviteText.trim())}`;
 
   return (
     <section className="space-y-4 max-w-2xl mx-auto w-full">
@@ -1338,92 +1283,50 @@ export const HostView: React.FC<HostViewProps> = ({
           {generatingQrCard ? 'Generating Pass...' : 'Generate Pass'}
         </button>
 
-        {generatedOtp && (
-          <div className="bg-emerald-50/90 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/80 rounded-2xl p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                  4-Digit Entry OTP
-                </p>
-                <p className="text-lg font-black tracking-[0.25em] text-emerald-950 dark:text-emerald-100 font-mono-tabular mt-0.5">
-                  {generatedOtp}
-                </p>
+        {(generatingQrCard || qrPassCard) && (
+          <div className="bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/80 rounded-2xl p-3 space-y-3">
+            {generatingQrCard ? (
+              <div className="h-56 rounded-xl bg-white dark:bg-slate-900 border border-dashed border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-sm font-medium text-slate-500 dark:text-slate-400">
+                Generating QR pass image...
               </div>
-              <button
-                type="button"
-                disabled={draftingInvite}
-                onClick={handleDraftAiInvite}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold text-sm shadow-xs transition inline-flex items-center gap-1.5"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{draftingInvite ? 'Drafting...' : 'Draft Invite'}</span>
-              </button>
-            </div>
+            ) : qrPassCard ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPassModalPayload({
+                      card: qrPassCard,
+                      visitorName: lastGuestName || guestName.trim() || 'Guest',
+                      phone: lastGuestPhone || undefined,
+                      inviteText: inviteText.trim(),
+                    })
+                  }
+                  className="w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm block hover:opacity-95 transition"
+                  aria-label="Open full screen QR Pass preview"
+                >
+                  <img
+                    src={qrPassCard.dataUrl}
+                    alt={`QR Entry Pass for ${lastGuestName || 'Guest'}`}
+                    className="w-full h-auto block"
+                  />
+                </button>
 
-            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-slate-900 p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                  <QrCode className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                  <span>Mobile QR Pass Card</span>
-                </p>
-                {qrPassCard && (
+                <div className="space-y-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      setPassModalPayload({
-                        card: qrPassCard,
-                        visitorName: lastGuestName || guestName.trim() || 'Guest',
-                        phone: lastGuestPhone || undefined,
-                        inviteText: inviteText.trim(),
-                      })
-                    }
-                    className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold inline-flex items-center gap-1 transition"
+                    disabled={sharingQr}
+                    onClick={handleShareGeneratedQr}
+                    className="w-full min-h-[46px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm py-3 px-4 rounded-xl shadow-xs transition flex items-center justify-center gap-2"
                   >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                    <span>Full Preview</span>
+                    <Share2 className="w-4 h-4" />
+                    <span>{sharingQr ? 'Sharing...' : 'Share QR Image'}</span>
                   </button>
-                )}
-              </div>
-
-              {generatingQrCard ? (
-                <div className="h-40 rounded-xl bg-slate-50 dark:bg-slate-800 border border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center text-sm text-slate-500 dark:text-slate-400">
-                  Generating mobile QR pass image...
-                </div>
-              ) : qrPassCard ? (
-                <div className="flex items-start gap-3">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPassModalPayload({
-                        card: qrPassCard,
-                        visitorName: lastGuestName || guestName.trim() || 'Guest',
-                        phone: lastGuestPhone || undefined,
-                        inviteText: inviteText.trim(),
-                      })
-                    }
-                    className="w-28 shrink-0 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-sm hover:opacity-95 transition"
-                  >
-                    <img
-                      src={qrPassCard.dataUrl}
-                      alt={`QR Entry Pass for ${lastGuestName || 'Guest'}`}
-                      className="w-full h-auto block"
-                    />
-                  </button>
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <button
-                      type="button"
-                      disabled={sharingQr}
-                      onClick={handleShareGeneratedQr}
-                      className="w-full min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm py-2 px-3 rounded-xl shadow-xs transition flex items-center justify-center gap-1.5"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      <span>{sharingQr ? 'Sharing...' : 'Share QR Image'}</span>
-                    </button>
+                  <div className="grid grid-cols-2 gap-2">
                     <a
                       href={qrPassCard.dataUrl}
                       download={qrPassCard.fileName}
                       onClick={() => onShowToast('Downloading QR Pass PNG...')}
-                      className="w-full min-h-[40px] bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 font-bold text-sm py-2 px-3 rounded-xl transition flex items-center justify-center gap-1.5"
+                      className="min-h-[42px] bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white text-white dark:text-slate-900 font-bold text-sm py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-1.5"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Download PNG</span>
@@ -1431,42 +1334,15 @@ export const HostView: React.FC<HostViewProps> = ({
                     <button
                       type="button"
                       onClick={handleCopyGeneratedQrImage}
-                      className="w-full min-h-[40px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 font-bold text-sm py-2 px-3 rounded-xl transition flex items-center justify-center gap-1.5"
+                      className="min-h-[42px] bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 font-bold text-sm py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-1.5"
                     >
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Copy QR Image</span>
+                      <span>Copy Image</span>
                     </button>
                   </div>
                 </div>
-              ) : null}
-            </div>
-
-            <textarea
-              rows={3}
-              value={inviteText}
-              onChange={(e) => setInviteText(e.target.value)}
-              className="w-full bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 rounded-xl p-2.5 text-sm text-slate-800 dark:text-slate-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-
-            <div className="grid grid-cols-2 gap-2">
-              <a
-                href={waGuestUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm py-2.5 px-3 rounded-xl shadow-xs transition flex items-center justify-center gap-1.5"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Send on WhatsApp</span>
-              </a>
-              <button
-                type="button"
-                onClick={handleCopyInvite}
-                className="min-h-[44px] bg-white hover:bg-slate-100 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 font-bold text-sm py-2.5 px-3 rounded-xl transition flex items-center justify-center gap-1.5"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy Message</span>
-              </button>
-            </div>
+              </>
+            ) : null}
           </div>
         )}
       </form>

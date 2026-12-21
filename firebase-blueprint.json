@@ -124,7 +124,9 @@
         "status": { "type": "string", "enum": ["PENDING", "PRE_APPROVED", "APPROVED", "DENIED", "CHECKED_OUT"] },
         "timeLabel": { "type": "string", "minLength": 1, "maxLength": 30 },
         "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "checkedInAt": { "type": "string", "format": "date-time" },
+        "checkedOutAt": { "type": "string", "format": "date-time" }
       },
       "required": ["visitorName", "visitorPhone", "visitorType", "zone", "destination", "createdByUid", "passCode", "status", "timeLabel", "createdAt", "updatedAt"]
     },
