@@ -86,6 +86,7 @@ import {
   getCurrentPushState,
   notifyGuardsForDecision,
   notifyHostsForWalkIn,
+  removeCurrentDevicePushSubscription,
   sendTestBackgroundPush,
   syncExistingPushSubscription,
   type BackgroundPushState,
@@ -784,6 +785,7 @@ export default function App() {
     stopDoorbellLoop();
     knownPendingIdsRef.current = null;
     if (firebaseUser) {
+      await removeCurrentDevicePushSubscription(firebaseUser).catch(() => {});
       await signOutFirebase().catch(() => {});
     }
     showToast('Signed out.');
@@ -1284,7 +1286,6 @@ export default function App() {
                     }}
                     onUpdateVisitorStatus={async (id, st) => {
                       await saveUpdateVisitorStatus(id, st);
-                      showToast(st === 'APPROVED' ? 'Entry Approved!' : 'Entry Denied.');
                     }}
                     onAddFamilyMember={async (entryBase, units) => {
                       const ownerUid = firebaseUser?.uid || session.uid;

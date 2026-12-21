@@ -1868,19 +1868,37 @@ export async function fsGetPushSubscriptionsForHostUids(
   return results;
 }
 
-export async function fsGetPushSubscriptionsForGuards(): Promise<PushSubscriptionPayload[]> {
+export async function fsDeletePushSubscription(user: User, endpoint: string): Promise<void> {
+  if (!user.uid || !endpoint) return;
+  const subId = makePushSubDocId(endpoint, user.uid);
+  try {
+    await deleteDoc(doc(db, 'pushSubscriptions', subId));
+  } catch {
+    // ignore cleanup failure on logout
+  }
+}
+
+export async function fsGetPushSubscriptionsForGuards(exclude?: {
+  uid?: string;
+  endpoint?: string;
+}): Promise<PushSubscriptionPayload[]> {
   const results: PushSubscriptionPayload[] = [];
   const seenEndpoints = new Set<string>();
+  const excludeUid = String(exclude?.uid || '').trim();
+  const excludeEndpoint = String(exclude?.endpoint || '').trim();
   try {
     const snap = await getDocs(
       query(collection(db, 'pushSubscriptions'), where('role', '==', 'guard'))
     );
     for (const d of snap.docs) {
       const data = d.data();
-      const endpoint = String(data.endpoint || '');
+      const docUid = String(data.uid || '').trim();
+      const endpoint = String(data.endpoint || '').trim();
       const p256dh = String(data.p256dh || '');
       const authKey = String(data.auth || '');
       if (!endpoint || !p256dh || !authKey || seenEndpoints.has(endpoint)) continue;
+      if (excludeUid && docUid === excludeUid) continue;
+      if (excludeEndpoint && endpoint === excludeEndpoint) continue;
       seenEndpoints.add(endpoint);
       results.push({ endpoint, p256dh, auth: authKey });
     }

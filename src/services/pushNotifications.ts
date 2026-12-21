@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import { auth } from '../firebase';
 import type { RoleType, VisitorRecord, VisitorStatus } from '../types/swagat';
 import {
+  fsDeletePushSubscription,
   fsGetPushSubscriptionsForGuards,
   fsGetPushSubscriptionsForHostUids,
   fsSavePushSubscription,
@@ -213,6 +214,19 @@ export async function syncExistingPushSubscription(
   }
 }
 
+export async function removeCurrentDevicePushSubscription(user: User | null): Promise<void> {
+  if (!user || !isWebPushSupported()) return;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub?.endpoint) {
+      await fsDeletePushSubscription(user, sub.endpoint);
+    }
+  } catch {
+    // ignore cleanup failure on logout
+  }
+}
+
 async function dispatchWebPush(
   subscriptions: PushSubscriptionPayload[],
   notification: { title: string; body: string; url?: string; tag?: string; appName?: string }
@@ -409,7 +423,21 @@ export async function notifyGuardsForDecision(
 ): Promise<void> {
   if (!visitor || (status !== 'APPROVED' && status !== 'DENIED')) return;
   const cleanName = appName.trim() || 'Swagat';
-  const subs = await fsGetPushSubscriptionsForGuards();
+  const currentUid = auth.currentUser?.uid || '';
+  let currentEndpoint = '';
+  if (isWebPushSupported()) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg ? await reg.pushManager.getSubscription() : null;
+      currentEndpoint = sub?.endpoint || '';
+    } catch {
+      currentEndpoint = '';
+    }
+  }
+  const subs = await fsGetPushSubscriptionsForGuards({
+    uid: currentUid,
+    endpoint: currentEndpoint,
+  });
   if (subs.length === 0) return;
   await dispatchWebPush(subs, {
     appName: cleanName,
